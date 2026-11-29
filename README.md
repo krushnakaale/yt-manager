@@ -243,13 +243,6 @@ I developed **YT Manager** as a hands-on project to bring video organization, pl
 
 **Focus areas:** Python · Full-Stack Development · Automation · APIs · Open Source
 
-### More Projects
-
-- **[Python Basic Projects](https://github.com/krushnakaale/Python-Basic-Projects)** — a collection of Python practice projects.
-- **[Fresher's Party Management System](https://github.com/krushnakaale/fresher-party-management-system)** — a full-stack event registration, payment, and QR-entry project.
-- **[MSBTE Marksheet Analyzer](https://github.com/krushnakaale/MSBTE-Marksheet-Analyzer)** — PDF extraction and Excel reporting using Python.
-- **[Portfolio](https://krushnakaale.vercel.app/)** — projects, skills, and professional updates.
-
 <div align="center">
 
 ### Connect With Me
