@@ -1,8 +1,34 @@
-# YT Manager — Video Library, Playlist and Download Manager
+<div align="center">
 
-Organize video links, playlists and watch history across Windows, Android and browser interfaces. Download only content you own or have permission to download.
+# YT Manager
 
-## Your video library, organized your way
+### Video Library · Playlists · Watch History · Download Management
+
+**A local-first video workspace for Windows, Android, and the browser.**
+
+Organize video links, explore YouTube content, manage playlists and playback history, and handle authorized downloads through a unified interface.
+
+[![Python](https://img.shields.io/badge/Python-FastAPI-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://fastapi.tiangolo.com/)
+[![React](https://img.shields.io/badge/React-18-149ECA?style=for-the-badge&logo=react&logoColor=white)](https://react.dev/)
+[![SQLite](https://img.shields.io/badge/SQLite-Local_Data-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](https://www.sqlite.org/)
+[![Electron](https://img.shields.io/badge/Electron-Windows-47848F?style=for-the-badge&logo=electron&logoColor=white)](https://www.electronjs.org/)
+[![Capacitor](https://img.shields.io/badge/Capacitor-Android-119EFF?style=for-the-badge&logo=capacitor&logoColor=white)](https://capacitorjs.com/)
+
+[![Source Code](https://img.shields.io/badge/View_Source-GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/krushnakaale/yt-manager)
+[![Android Guide](https://img.shields.io/badge/Android_Setup-Guide-34A853?style=for-the-badge&logo=android&logoColor=white)](ANDROID.md)
+[![License](https://img.shields.io/badge/License-MIT-22C55E?style=for-the-badge)](LICENSE)
+
+**Developed by [Krushna Kale](https://github.com/krushnakaale)**
+
+</div>
+
+---
+
+## Quick Navigation
+
+[Overview](#01--overview) · [Features](#02--features) · [Privacy](#03--privacy--data-security) · [Technology](#05--technology-stack) · [Run Locally](#07--run-locally) · [Windows & Android Builds](#09--build-for-windows--android) · [Developer](#14--about-the-developer)
+
+## 01 // Overview
 
 YT Manager is a privacy-minded video library and download manager. Discover videos, organize links and playlists, keep your watch progress, and manage downloads through a responsive Windows, browser, or Android interface.
 
@@ -10,7 +36,10 @@ There is no YT Manager-hosted account or cloud service. You run or configure the
 
 > Independent project; not affiliated with or endorsed by YouTube or Google.
 
-## Features
+## 02 // Features
+
+The main workflows below are represented in the current React and FastAPI source. Platform-dependent playback and download capabilities require compatible devices and properly configured services.
+
 
 ### Discover and search
 
@@ -53,12 +82,12 @@ There is no YT Manager-hosted account or cloud service. You run or configure the
 - Export and restore a JSON backup of saved videos, playlists, and watch history.
 - Responsive layouts support desktop, tablet, and mobile screens.
 
-## Privacy and data security
+## 03 // Privacy & Data Security
 
 YT Manager is designed not to require personal identity details:
 
 - No sign-up, account, name, email address, or phone number is required.
-- There are no ads or analytics trackers.
+- The application does not include advertising or analytics trackers.
 - The About page loads the developer's public profile photo from GitHub.
 - Your saved videos, playlists, watch history, progress, and app settings are stored in SQLite on the backend you run or configure. Recent search suggestions are stored locally on the device.
 - YT Manager does not operate a hosted cloud service that collects your library. If you connect Android or another client to a remote backend, the app data is sent to that backend address, which you choose and manage.
@@ -66,7 +95,7 @@ YT Manager is designed not to require personal identity details:
 
 This local-first design reduces unnecessary collection; it is not a guarantee of security. Keep your device and backend protected. For remote use, configure an access token, restrict allowed origins, and use HTTPS. Turn off watch-history tracking in **Settings > Privacy** if you do not want new watch events stored.
 
-## Future roadmap
+## 04 // Future Roadmap
 
 The following are ideas for future versions, not features currently available:
 
@@ -75,7 +104,7 @@ The following are ideas for future versions, not features currently available:
 - More feed sources and richer channel discovery.
 - Additional library filters and user-controlled data export options.
 
-## Technology
+## 05 // Technology Stack
 
 | Area | Technologies |
 | --- | --- |
@@ -86,14 +115,14 @@ The following are ideas for future versions, not features currently available:
 | YouTube metadata/feed | YouTube Data API v3, YouTube oEmbed, YouTube RSS |
 | Download manager | yt-dlp and HTTPX |
 
-## Requirements
+## 06 // Requirements
 
 - Python 3.11 or newer
-- Node.js 18 or newer and npm
+- Node.js 18+ and npm (use a current compatible Node.js LTS release)
 - Android Studio and an Android SDK only when building the Android app
 - Windows and Electron dependencies only when building the Windows installer
 
-## Run locally
+## 07 // Run Locally
 
 Open two terminals in the project directory.
 
@@ -125,7 +154,7 @@ Open the Vite URL printed in the terminal (normally `http://localhost:5173`). Al
 
 The development backend binds to loopback and does not require an API token unless `YTM_TOKEN` is configured. Do not expose it to an untrusted network without appropriate access controls.
 
-## Configure YouTube Data API
+## 08 // Configure YouTube Data API
 
 An API key is optional:
 
@@ -142,7 +171,7 @@ To create and configure a key:
 
 The key is stored by the backend and is not returned to the frontend. You can alternatively set `YTM_YT_API_KEY` in the backend process environment. Never commit API keys or access tokens to source control.
 
-## Build
+## 09 // Build for Windows & Android
 
 ### Windows installer
 
@@ -168,7 +197,7 @@ npm run android:open
 
 `android:add` creates the native project once. `android:sync` builds the web UI, syncs Capacitor assets, and configures the Android audio service. On the device, configure **Settings > Server connection** with the backend address and token.
 
-## Data locations and safety
+## 10 // Data Locations & Safety
 
 - In development, the SQLite database defaults to `~/.ytmanager/ytmanager.db`; downloads default to `~/YTManager/Downloads`.
 - The Windows Electron app stores app data in its Electron application data directory. On Android, the configured backend machine owns the database and download files.
@@ -177,7 +206,7 @@ npm run android:open
 - The app does not bypass DRM or access controls. Never expose a development backend to an untrusted network.
 - Keep personal databases, API keys, access tokens, and downloaded media out of Git.
 
-## Configuration
+## 11 // Configuration
 
 | Environment variable | Purpose |
 | --- | --- |
@@ -188,7 +217,7 @@ npm run android:open
 | `YTM_PORT` | Backend port; defaults to `8000` |
 | `YTM_CORS` | Comma-separated allowed browser origins; see [ANDROID.md](ANDROID.md) for Android setup |
 
-## Project layout
+## 12 // Project Structure
 
 ```text
 yt-manager/
@@ -200,27 +229,40 @@ yt-manager/
 `-- run_dev.bat
 ```
 
-## License
+## 13 // License
 
 This project is distributed under the [MIT License](LICENSE).
 
-## Developer
+## 14 // About the Developer
 
-### Krushna Kale
+**Krushna Kale — Software Developer & Technology Enthusiast**
 
-I am a Python developer who builds automation tools and practical web applications. I explore secure development through hands-on projects, with a current focus on cybersecurity fundamentals, Linux, Git, and open-source development.
+I build practical applications that combine automation, thoughtful user experiences, and reliable backend systems. My interests include Python development, full-stack applications, developer tools, and exploring the foundations of secure software engineering.
 
-### Achievements and project highlights
+I developed **YT Manager** as a hands-on project to bring video organization, playlists, watch history, and file management into a single local-first workspace. It combines a Python API, a React interface, and desktop/mobile packaging to explore real-world application architecture.
 
-- **[Python-Basic-Projects](https://github.com/krushnakaale/Python-Basic-Projects):** created a collection of 30 beginner-friendly Python projects covering fundamentals, logic, file handling, and GUI applications.
-- **[YT Manager](https://github.com/krushnakaale/yt-manager):** built this responsive video library, playlist, playback-history, and download-management application.
-- **[Fresher Party Management System](https://github.com/krushnakaale/fresher-party-management-system):** developed a full-stack event platform with student registration, Razorpay payments, QR entry passes, and live QR scanning.
-- **[MSBTE Marksheet Analyzer](https://github.com/krushnakaale/MSBTE-Marksheet-Analyzer):** built a Flask app that extracts information from multiple marksheet PDFs and exports results to Excel.
-- **[GitHub profile dashboard](https://github.com/krushnakaale/krushnakaale):** publishes automatically refreshed project, language, and activity visualizations.
+**Focus areas:** Python · Full-Stack Development · Automation · APIs · Open Source
 
-### Connect
+### More Projects
 
-- [GitHub](https://github.com/krushnakaale)
-- [Portfolio](https://krushnakaale.vercel.app)
-- [LinkedIn](https://www.linkedin.com/in/krushnakaale)
-- [Instagram](https://www.instagram.com/krushna_kaale)
+- **[Python Basic Projects](https://github.com/krushnakaale/Python-Basic-Projects)** — a collection of Python practice projects.
+- **[Fresher's Party Management System](https://github.com/krushnakaale/fresher-party-management-system)** — a full-stack event registration, payment, and QR-entry project.
+- **[MSBTE Marksheet Analyzer](https://github.com/krushnakaale/MSBTE-Marksheet-Analyzer)** — PDF extraction and Excel reporting using Python.
+- **[Portfolio](https://krushnakaale.vercel.app/)** — projects, skills, and professional updates.
+
+<div align="center">
+
+### Connect With Me
+
+[![GitHub](https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/krushnakaale)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/krushnakaale)
+[![Instagram](https://img.shields.io/badge/Instagram-E4405F?style=for-the-badge&logo=instagram&logoColor=white)](https://www.instagram.com/krushnakaale/)
+[![Portfolio](https://img.shields.io/badge/Portfolio-222222?style=for-the-badge&logo=vercel&logoColor=white)](https://krushnakaale.vercel.app/)
+
+---
+
+**Developed by [Krushna Kale](https://github.com/krushnakaale)**
+
+*Building useful applications through continuous learning and thoughtful engineering.*
+
+</div>
