@@ -1,19 +1,7 @@
 @echo off
-REM Builds the Windows installer. Needs: Python 3.11+, Node 18+. Run from the project root.
 setlocal
-echo === 1/3 Frontend ===
-cd frontend && call npm install && call npm run build || goto :fail
-cd ..
-echo === 2/3 Backend sidecar (PyInstaller) ===
-cd backend
-python -m pip install -r requirements.txt || goto :fail
-python -m PyInstaller --onefile --noconsole --name ytm-backend --collect-submodules uvicorn --collect-submodules app run.py || goto :fail
-cd ..
-echo === 3/3 Electron installer ===
-cd electron && call npm install && call npm run dist || goto :fail
-echo.
-echo Done. Installer is in electron\dist\
-exit /b 0
-:fail
-echo Build failed.
-exit /b 1
+title YT Manager
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\yt-manager.ps1" Build %*
+set "YTM_EXIT=%ERRORLEVEL%"
+if not "%YTM_EXIT%"=="0" if not defined YTM_NO_PAUSE pause
+exit /b %YTM_EXIT%

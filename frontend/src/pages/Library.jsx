@@ -59,6 +59,11 @@ function YouTubeSearch({ onAdded }) {
   );
 }
 
+function durationLabel(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
 export default function Library() {
   const { toast, confirm } = useUI();
   const [q, setQ] = useState("");
@@ -134,19 +139,7 @@ export default function Library() {
     try { await api.post(`/api/playlists/${pid}/items`, { video_id: v.id }); toast("Added to playlist", "ok"); pls.reload(); }
     catch (e) { toast(e.message, "danger"); }
   };
-  const downloadVideo = async (v, format = "video") => {
-    try {
-      const ext = format === "audio" ? ".mp3" : ".mp4";
-      await api.post("/api/downloads", {
-        url: v.source_url,
-        filename: v.title ? `${v.title}${ext}` : null,
-        format,
-      });
-      toast(`Download queued (${format === "audio" ? "MP3 Music" : "MP4 Video"}): ${v.title}`, "ok");
-    } catch (e) {
-      toast(e.message, "danger");
-    }
-  };
+
 
   return (
     <section className="library-page">
@@ -239,6 +232,7 @@ export default function Library() {
             <button className="library-thumb" onClick={() => openPreview(v)} aria-label={`Play ${v.title}`}>
               <img src={v.thumbnail_url} alt="" loading="lazy" referrerPolicy="no-referrer" />
               <span className="library-play-overlay">▶ Play</span>
+              {v.duration_seconds > 0 && <span className="library-duration">{durationLabel(v.duration_seconds)}</span>}
               {v.favorite && <span className="library-favourite-badge">★ Favourite</span>}
             </button>
             <div className="library-card-body">
@@ -261,8 +255,6 @@ export default function Library() {
               </button>}
               <div className="row wrap library-card-actions">
                 <button className="btn primary" onClick={() => openPreview(v)}>Play</button>
-                <button className="btn" onClick={() => downloadVideo(v, "video")}>🎬 Video</button>
-                <button className="btn" onClick={() => downloadVideo(v, "audio")}>🎵 MP3</button>
                 <button className="btn" onClick={() => setEdit(v)}>Edit details</button>
                 <button className="btn danger" onClick={() => remove(v)}>Remove</button>
               </div>

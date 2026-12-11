@@ -16,6 +16,7 @@ class Video(Base):
     title = Column(String(300), nullable=False, default="")
     thumbnail_url = Column(String(500), default="")
     channel_name = Column(String(200), default="")
+    duration_seconds = Column(Integer)
     category = Column(String(60), default="General", index=True)
     tags = Column(String(300), default="")
     notes = Column(Text, default="")
@@ -27,7 +28,7 @@ class Video(Base):
         return {
             "id": self.id, "source_url": self.source_url, "video_id": self.video_id,
             "title": self.title, "thumbnail_url": self.thumbnail_url,
-            "channel_name": self.channel_name, "category": self.category,
+            "channel_name": self.channel_name, "duration_seconds": self.duration_seconds, "category": self.category,
             "tags": [t for t in (self.tags or "").split(",") if t], "notes": self.notes or "",
             "favorite": bool(self.favorite), "history_only": bool(self.history_only),
             "created_at": iso(self.created_at),
@@ -70,16 +71,19 @@ class DownloadTask(Base):
     error = Column(String(500), default="")
     warning = Column(String(300), default="")
     quality = Column(String(20), default="best")
+    etag = Column(String(500), default="")
     sha256 = Column(String(64), default="")
     created_at = Column(DateTime, default=utcnow)
     completed_at = Column(DateTime)
 
     def to_dict(self, speed=0.0):
+        from .downloader import can_retry
+
         exists = Path(self.destination).exists() if self.status == "completed" else None
         return {
-            "id": self.id, "source_url": self.source_url, "filename": self.filename,
+            "id": self.id, "filename": self.filename, "imported": self.source_url == "local-file",
             "destination": self.destination, "folder": str(Path(self.destination).parent),
-            "status": self.status, "bytes_received": self.bytes_received or 0,
+            "status": self.status, "can_retry": bool(can_retry(self)), "bytes_received": self.bytes_received or 0,
             "total_bytes": self.total_bytes or 0, "speed": speed, "error": self.error or "",
             "warning": self.warning or "", "quality": self.quality or "best",
             "sha256": self.sha256 or "",

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, selectinload
 
-from ..database import get_db
+from ..database import get_db, utcnow
 from ..models import Playlist, PlaylistItem, Video
 from ..schemas import ItemIn, OrderIn, PlaylistIn, PlaylistPatch
 from ..security import require_token
@@ -74,7 +74,9 @@ def add_item(pid: int, body: ItemIn, db: Session = Depends(get_db)):
         raise HTTPException(404, "Video not found")
     if any(i.video_id == body.video_id for i in p.items):
         raise HTTPException(409, "Already in this playlist")
-    db.add(PlaylistItem(playlist_id=pid, video_id=body.video_id, position=len(p.items)))
+    position = max((item.position for item in p.items), default=-1) + 1
+    db.add(PlaylistItem(playlist_id=pid, video_id=body.video_id, position=position))
+    p.updated_at = utcnow()
     db.commit()
     db.refresh(p)
     return _detail(p)
@@ -84,9 +86,10 @@ def add_item(pid: int, body: ItemIn, db: Session = Depends(get_db)):
 def remove_item(pid: int, video_id: int, db: Session = Depends(get_db)):
     p = _get(db, pid)
     db.query(PlaylistItem).filter_by(playlist_id=pid, video_id=video_id).delete()
-    db.commit()
+    db.flush()
     for n, it in enumerate(db.query(PlaylistItem).filter_by(playlist_id=pid).order_by(PlaylistItem.position)):
         it.position = n
+    p.updated_at = utcnow()
     db.commit()
     db.refresh(p)
     return _detail(p)
@@ -96,10 +99,11 @@ def remove_item(pid: int, video_id: int, db: Session = Depends(get_db)):
 def reorder(pid: int, body: OrderIn, db: Session = Depends(get_db)):
     p = _get(db, pid)
     by_vid = {i.video_id: i for i in p.items}
-    if set(body.video_ids) != set(by_vid):
+    if len(body.video_ids) != len(by_vid) or set(body.video_ids) != set(by_vid):
         raise HTTPException(400, "Order must contain exactly the playlist's videos")
     for pos, vid in enumerate(body.video_ids):
         by_vid[vid].position = pos
+    p.updated_at = utcnow()
     db.commit()
     db.refresh(p)
     return _detail(p)

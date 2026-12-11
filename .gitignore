@@ -13,3 +13,10 @@ __pycache__/
 *.db-shm
 .env.*
 !.env.example
+
+/logs/
+/backend/.venv.unusable-*/
+/frontend/node_modules.unusable-*/
+/frontend/android/
+/frontend/playwright-report/
+/frontend/test-results/

@@ -1,26 +1,45 @@
 {
   "name": "yt-manager",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "YT Manager desktop app",
-  "author": "College Project",
+  "author": "Krushna Kale",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win nsis"
   },
   "devDependencies": {
-    "electron": "^31.0.0",
-    "electron-builder": "^24.13.0"
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.college.ytmanager",
     "productName": "YT Manager",
-    "files": ["main.js", "preload.js"],
-    "extraResources": [
-      { "from": "../backend/dist/ytm-backend.exe", "to": "backend/ytm-backend.exe" },
-      { "from": "../frontend/dist", "to": "frontend" }
+    "files": [
+      "main.js",
+      "preload.js",
+      "startup.html",
+      "assets/yt-manager.ico"
     ],
-    "win": { "target": "nsis" },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+    "extraResources": [
+      {
+        "from": "../backend/dist/ytm-backend.exe",
+        "to": "backend/ytm-backend.exe"
+      },
+      {
+        "from": "../frontend/dist",
+        "to": "frontend"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/yt-manager.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "assets/yt-manager.ico",
+      "uninstallerIcon": "assets/yt-manager.ico"
+    }
   }
 }

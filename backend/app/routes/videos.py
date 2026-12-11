@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import YT_API_KEY
@@ -45,17 +46,24 @@ async def add_video(db: Session, url: str, category="General", tags="", notes=""
     meta = await fetch_metadata(vid, canonical, _api_key(db))
     v = Video(source_url=canonical, video_id=vid, title=meta["title"] or f"Video {vid}",
               channel_name=meta["channel_name"], thumbnail_url=meta["thumbnail_url"],
+              duration_seconds=meta.get("duration_seconds"),
               category=(category or "General").strip()[:60] or "General", tags=_clean_tags(tags),
               notes=notes, favorite=favorite)
     db.add(v)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "This video is already in your library") from exc
     return v
 
 
 @router.get("/videos")
 def list_videos(q: str = "", category: str = "", favorite: bool = False, sort: str = "newest",
-                db: Session = Depends(get_db)):
+                youtube_id: str = "", db: Session = Depends(get_db)):
     qs = db.query(Video).filter(Video.history_only.is_(False))
+    if youtube_id:
+        qs = qs.filter(Video.video_id == youtube_id)
     if q:
         like = f"%{q.strip()}%"
         qs = qs.filter(or_(Video.title.ilike(like), Video.channel_name.ilike(like),

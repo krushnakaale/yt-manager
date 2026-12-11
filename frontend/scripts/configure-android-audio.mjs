@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -40,12 +40,30 @@ if (!manifest.includes("us.mediagrid.capacitorjs.plugins.nativeaudio.AudioPlayer
 `;
   manifest = `${manifest.slice(0, applicationEnd)}${service}${manifest.slice(applicationEnd)}`;
 }
+manifest = manifest.replace(/android:(icon|roundIcon)="[^"]+"/g,
+  (_match, attribute) => `android:${attribute}="@drawable/yt_manager_launcher"`);
 writeFileSync(manifestPath, manifest);
 
-let strings = readFileSync(stringsPath, "utf8");
+const drawable = path.join(appDir, "src", "main", "res", "drawable");
+mkdirSync(drawable, { recursive: true });
+writeFileSync(path.join(drawable, "yt_manager_launcher.xml"), `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#33459D"
+        android:pathData="M12,0H36Q48,0 48,12V36Q48,48 36,48H12Q0,48 0,36V12Q0,0 12,0Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M11,14L25,24L11,34Z" />
+    <path android:strokeColor="#DCE3FF" android:strokeWidth="2.5" android:strokeLineCap="round"
+        android:pathData="M30,18H37M30,24H37M30,30H37" />
+</vector>
+`);
+
+let strings = readFileSync(stringsPath, "utf8").replace(
+  /(<string name="(?:app_name|title_activity_main)">)[^<]*(<\/string>)/g,
+  "$1YT Manager$2",
+);
 if (!strings.includes('name="audio_player_service_description"')) {
   const resourcesEnd = strings.lastIndexOf("</resources>");
   if (resourcesEnd < 0) throw new Error("strings.xml has no closing </resources> element.");
   strings = `${strings.slice(0, resourcesEnd)}    <string name="audio_player_service_description">Allows for audio to play in the background.</string>\n${strings.slice(resourcesEnd)}`;
-  writeFileSync(stringsPath, strings);
 }
+writeFileSync(stringsPath, strings);

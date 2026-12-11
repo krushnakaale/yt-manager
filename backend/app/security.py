@@ -3,6 +3,7 @@ import ipaddress
 import re
 import secrets
 import socket
+import tempfile
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -57,13 +58,13 @@ def _ip_is_public(ip: ipaddress._BaseAddress) -> bool:
     return ip.is_global and not ip.is_multicast
 
 
-def assert_public_url(url: str) -> str:
+def resolve_public_url(url: str) -> str:
     """Block non-http(s), credentials, odd ports and any host resolving to a non-public address.
     Called for the initial URL AND for every redirect hop."""
     u = urlparse(url)
     if u.scheme not in ("http", "https"):
         raise ValueError("Only http:// and https:// URLs are allowed")
-    if u.username or u.password:
+    if u.username is not None or u.password is not None:
         raise ValueError("URLs containing credentials are not allowed")
     host = u.hostname
     if not host:
@@ -82,7 +83,7 @@ def assert_public_url(url: str) -> str:
         addrs = [ipaddress.ip_address(i[4][0]) for i in infos]
     if not addrs or not all(_ip_is_public(a) for a in addrs):
         raise ValueError("Address is private, local or reserved and is blocked")
-    return url
+    return str(addrs[0])
 
 
 # ---------------------------------------------------------------- files & paths
@@ -104,10 +105,10 @@ def filename_from_url(url: str) -> str:
     return safe_filename(Path(unquote(urlparse(url).path)).name)
 
 
-def unique_path(folder: Path, filename: str) -> Path:
+def unique_path(folder: Path, filename: str, reserved=()) -> Path:
     p = folder / filename
     n = 1
-    while p.exists() or Path(str(p) + ".part").exists():
+    while str(p) in reserved or p.exists() or Path(str(p) + ".part").exists():
         p = folder / f"{Path(filename).stem} ({n}){Path(filename).suffix}"
         n += 1
     return p
@@ -138,10 +139,9 @@ def validate_download_folder(raw: str) -> Path:
         if low == b or low.startswith(b.rstrip("\\/") + ("\\" if "\\" in b else "/")):
             raise ValueError("That is a protected system folder")
     p.mkdir(parents=True, exist_ok=True)
-    probe = p / ".ytm_write_test"
     try:
-        probe.write_text("ok")
-        probe.unlink()
+        with tempfile.TemporaryFile(dir=p):
+            pass
     except OSError:
         raise ValueError("Folder is not writable")
     return p

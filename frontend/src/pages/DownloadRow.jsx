@@ -10,7 +10,7 @@ export default function DownloadRow({ t, reload }) {
   const act = (fn) => async () => { try { await fn(); } catch (e) { toast(e.message, "danger"); } reload(); };
   const live = ["queued", "downloading"].includes(t.status);
   const missing = t.status === "completed" && t.file_exists === false;
-  const localAudio = t.source_url === "local-file" && /\.(mp3|m4a|aac|wav|ogg|opus|flac)$/i.test(t.filename);
+  const localAudio = t.imported && /\.(mp3|m4a|aac|wav|ogg|opus|flac)$/i.test(t.filename);
 
   const removeFile = async () => {
     if (!(await confirm(`Delete “${t.filename}” from your device? This cannot be undone.`, "Delete file", true))) return;
@@ -22,16 +22,16 @@ export default function DownloadRow({ t, reload }) {
     <div className={"card dl " + t.status}>
       <div className="row" style={{ alignItems: "center", gap: "0.5rem" }}>
         <strong className="grow ell" title={t.filename}>{t.filename}</strong>
-        {t.quality && <span className="chip alt" style={{ fontSize: "0.75rem" }}>{t.quality}</span>}
         <span className={"badge " + t.status}>{LABEL[t.status]}</span>
       </div>
       {["queued", "downloading", "paused"].includes(t.status) && (
         <>
-          <div className="bar" role="progressbar" aria-valuenow={pct(t)} aria-valuemin={0} aria-valuemax={100} aria-label={`Progress for ${t.filename}`}>
-            <i style={{ width: `${t.total_bytes ? pct(t) : t.status === "downloading" ? 12 : 0}%` }} />
+          <div className="bar" role="progressbar" aria-valuenow={t.total_bytes ? pct(t) : undefined} aria-valuemin={0} aria-valuemax={100} aria-label={`Progress for ${t.filename}`}>
+            <i style={{ width: `${t.total_bytes ? pct(t) : 0}%` }} />
           </div>
           <div className="muted">
             {fmtBytes(t.bytes_received)}{t.total_bytes ? ` of ${fmtBytes(t.total_bytes)} (${pct(t)}%)` : " (size unknown)"} {fmtSpeed(t.speed)}
+            {t.speed > 0 && t.total_bytes > t.bytes_received ? ` ? ${Math.ceil((t.total_bytes - t.bytes_received) / t.speed)} s remaining` : ""}
           </div>
         </>
       )}
@@ -41,8 +41,8 @@ export default function DownloadRow({ t, reload }) {
       {t.warning && <div className="warnnote">Untrusted file: {t.warning}</div>}
       {missing && <div className="warnnote">File not found. It was moved or deleted outside the app.</div>}
       <div className="row wrap actions">
-        {t.status === "downloading" && <button className="btn" onClick={act(() => api.post(`/api/downloads/${t.id}/pause`))}>Pause</button>}
-        {["paused", "failed"].includes(t.status) && <button className="btn" onClick={act(() => api.post(`/api/downloads/${t.id}/resume`))}>{t.status === "failed" ? "Retry" : "Resume"}</button>}
+        {live && <button className="btn" onClick={act(() => api.post(`/api/downloads/${t.id}/pause`))}>Pause</button>}
+        {t.can_retry && <button className="btn" onClick={act(() => api.post(`/api/downloads/${t.id}/resume`))}>{t.status === "failed" ? "Retry" : "Resume"}</button>}
         {["queued", "downloading", "paused", "failed"].includes(t.status) && <button className="btn danger" onClick={act(() => api.post(`/api/downloads/${t.id}/cancel`))}>Cancel</button>}
         {t.status === "completed" && !missing && window.ytm && <>
           <button className="btn" onClick={() => window.ytm.showItem(t.destination)}>Show in folder</button>
@@ -52,7 +52,7 @@ export default function DownloadRow({ t, reload }) {
           try { await playOwnedAudioInBackground(t); toast("Playing your local audio in the background", "ok"); }
           catch (e) { toast(e.message, "danger"); }
         }}>Play in background</button>}
-        {t.status === "completed" && !missing && <button className="btn danger" onClick={removeFile}>Delete file</button>}
+        {t.status === "completed" && !missing && <button className="btn danger" onClick={act(removeFile)}>Delete file</button>}
         {!live && <button className="btn" onClick={act(() => api.del(`/api/downloads/${t.id}`))}>Remove from list</button>}
       </div>
     </div>

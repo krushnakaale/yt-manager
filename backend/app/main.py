@@ -1,5 +1,7 @@
 import logging
+import os
 import time
+from contextlib import asynccontextmanager
 from collections import defaultdict, deque
 from pathlib import Path
 
@@ -7,10 +9,10 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import inspect
 
 from .config import CORS_ORIGINS, MAX_JSON_BODY, MAX_UPLOAD_MB, RATE_LIMIT_PER_MIN, STATIC_DIR
-from .database import Base, SessionLocal, engine
+from .database import SessionLocal
+from .migrations import migrate
 from .models import DownloadTask
 from .routes import downloads, misc, playlists, videos
 from . import downloader
@@ -19,31 +21,24 @@ from . import downloader
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 
-Base.metadata.create_all(engine)
-if "channel_id" not in {column["name"] for column in inspect(engine).get_columns("subscriptions")}:
-    with engine.begin() as connection:
-        connection.exec_driver_sql("ALTER TABLE subscriptions ADD COLUMN channel_id VARCHAR(60)")
-with engine.begin() as connection:
-    connection.exec_driver_sql(
-        "CREATE UNIQUE INDEX IF NOT EXISTS ix_subscriptions_channel_id ON subscriptions (channel_id)")
-video_columns = {column["name"] for column in inspect(engine).get_columns("videos")}
-if "history_only" not in video_columns:
-    with engine.begin() as connection:
-        connection.exec_driver_sql("ALTER TABLE videos ADD COLUMN history_only BOOLEAN DEFAULT 0")
-watch_columns = {column["name"] for column in inspect(engine).get_columns("watch_history")}
-with engine.begin() as connection:
-    if "progress_seconds" not in watch_columns:
-        connection.exec_driver_sql("ALTER TABLE watch_history ADD COLUMN progress_seconds INTEGER DEFAULT 0")
-    if "duration_seconds" not in watch_columns:
-        connection.exec_driver_sql("ALTER TABLE watch_history ADD COLUMN duration_seconds INTEGER DEFAULT 0")
-    if "completed" not in watch_columns:
-        connection.exec_driver_sql("ALTER TABLE watch_history ADD COLUMN completed BOOLEAN DEFAULT 0")
-with SessionLocal() as _db:       # downloads that were running when the app closed become resumable
-    _db.query(DownloadTask).filter(DownloadTask.status.in_(("queued", "downloading"))).update(
-        {"status": "paused"}, synchronize_session=False)
-    _db.commit()
+@asynccontextmanager
+async def lifespan(_app):
+    import asyncio
 
-app = FastAPI(title="YT Manager API", version="1.0.0", docs_url=None, redoc_url=None, openapi_url=None)
+    migrate()
+    with SessionLocal() as db:
+        db.query(DownloadTask).filter(DownloadTask.status.in_(("queued", "downloading"))).update(
+            {"status": "paused"}, synchronize_session=False
+        )
+        db.commit()
+    downloader.set_main_loop(asyncio.get_running_loop())
+    try:
+        yield
+    finally:
+        await downloader.shutdown()
+
+
+app = FastAPI(title="YT Manager API", version="2.0.0", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["*"],
                    allow_headers=["Content-Type", "X-YTM-Token"])
@@ -63,7 +58,11 @@ async def limits(request: Request, call_next):
     q.append(now)
     # request size limit
     cap = MAX_UPLOAD_MB * 1048576 + 65536 if request.url.path.endswith("/downloads/upload") else MAX_JSON_BODY
-    if int(request.headers.get("content-length") or 0) > cap:
+    try:
+        size = int(request.headers.get("content-length", "0"))
+    except ValueError:
+        return JSONResponse({"detail": "Invalid content length"}, status_code=400)
+    if size > cap:
         return JSONResponse({"detail": "Request body too large"}, status_code=413)
     try:
         resp = await call_next(request)
@@ -71,19 +70,14 @@ async def limits(request: Request, call_next):
         logging.getLogger("ytm").exception("Unhandled error")
         return JSONResponse({"detail": "Internal error"}, status_code=500)
     resp.headers["X-Content-Type-Options"] = "nosniff"
-    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     return resp
 
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": "1.0.0"}
-
-
-@app.on_event("startup")
-async def startup_event():
-    import asyncio
-    downloader.set_main_loop(asyncio.get_running_loop())
+    return {"status": "ok", "app": "yt-manager", "version": app.version,
+            "instance": os.getenv("YTM_INSTANCE", "")}
 
 
 for r in (videos.router, playlists.router, downloads.router, misc.router):

@@ -21,12 +21,25 @@ export default function History() {
     setPreview(video);
     setPreviewQueue(visibleWatched.map((row) => ({
       ...row.video,
-      progress_seconds: row.progress_seconds || 0,
+      progress_seconds: row.completed ? 0 : row.progress_seconds || 0,
     })));
   };
   const clear = async () => {
     if (!(await confirm("Clear the list of finished downloads? Files on disk are not deleted.", "Clear list", true))) return;
-    await api.del("/api/downloads/finished"); toast("History cleared"); tasks.reload();
+    try {
+      await api.del("/api/downloads/finished"); toast("History cleared"); tasks.reload();
+    } catch (error) {
+      toast(error.message, "danger");
+    }
+  };
+  const removeWatch = async (videoId) => {
+    try {
+      await api.del(`/api/history/watch/${videoId}`);
+      watched.reload();
+      toast("Removed from watch history", "ok");
+    } catch (error) {
+      toast(error.message, "danger");
+    }
   };
   const clearWatchHistory = async () => {
     if (!(await confirm("Clear your watch history and saved playback progress?", "Clear history", true))) return;
@@ -72,6 +85,7 @@ export default function History() {
             {watched.data?.length > 0 && <button className="btn" onClick={clearWatchHistory}>Clear watch history</button>}
           </div>
         </div>
+        {!watched.data && !watched.error && <p role="status">Loading watch history…</p>}
         <ErrorNote error={watched.error} onRetry={watched.reload} />
         {watched.data && visibleWatched.length === 0 && (
           <Empty
@@ -105,10 +119,11 @@ export default function History() {
                     {row.watched_at && ` · ${new Date(row.watched_at).toLocaleDateString()}`}
                   </p>
                 </div>
-                <button className="btn watch-history-action" onClick={() => openPreview({
+                <div className="row wrap"><button className="btn watch-history-action" onClick={() => openPreview({
                   ...row.video,
                   progress_seconds: resumable ? row.progress_seconds : 0,
                 })}>{resumable ? "Continue" : "Watch again"}</button>
+                <button className="btn" onClick={() => removeWatch(row.video.id)}>Remove</button></div>
               </article>
             );
           })}

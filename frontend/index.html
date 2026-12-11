@@ -4,10 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com https://*.ytimg.com https://*.ggpht.com https://avatars.githubusercontent.com; frame-src https://www.youtube-nocookie.com; connect-src 'self' http: https:; object-src 'none'; base-uri 'self'; form-action 'self'" />
+    <link rel="icon" href="%BASE_URL%yt-manager.svg" type="image/svg+xml" />
     <title>YT Manager</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div style="min-height:100dvh;display:grid;place-content:center;justify-items:center;gap:12px;font:16px system-ui" role="status">
+        <img src="%BASE_URL%yt-manager.svg" width="48" height="48" alt="" />
+        <strong>YT Manager</strong>
+        <span>Loading application…</span>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

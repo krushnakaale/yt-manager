@@ -1,70 +1,28 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api.js";
+import { api, normalizeServer } from "../api.js";
 import {
   clearSearchHistory, fmtBytes, getSearchHistory, isAutoplayEnabled, isElectron,
   isSearchHistoryEnabled, setAutoplayEnabled, setSearchHistoryEnabled, useLoad,
 } from "../util.js";
-import { NEON_ACCENTS, PRESETS, contrast, cssVars, resolve } from "../theme.js";
-import { useUI } from "../ui.jsx";
+import { ErrorNote, useUI } from "../ui.jsx";
+import About from "./About.jsx";
 
-function Ratio({ label, a, b }) {
-  const r = contrast(a, b);
-  return <span className={r >= 4.5 ? "ok" : "err"}>{label}: {r.toFixed(1)}:1 {r >= 4.5 ? "readable" : "low contrast"}</span>;
-}
-
-function Appearance({ theme, changeTheme, resetTheme }) {
-  const { toast } = useUI();
-  const [draft, setDraft] = useState(theme);
-  const c = resolve(draft);
-  const set = (patch) => setDraft({ ...draft, ...patch });
-  const dirty = JSON.stringify(draft) !== JSON.stringify(theme);
-
+function Appearance({ theme, changeTheme }) {
   return (
     <div className="card">
       <h2>Appearance</h2>
-      <div className="presets" role="radiogroup" aria-label="Theme">
-        {Object.entries(PRESETS).map(([id, p]) => (
-          <button key={id} role="radio" aria-checked={draft.preset === id} className={"preset" + (draft.preset === id ? " on" : "")}
-                  onClick={() => set({ preset: id, accent: null, bg: null, surface: null })}>
-            <span className="swatch" style={{ background: p.base.bg, borderColor: p.base.accent }}><i style={{ background: p.base.accent }} /></span>
-            <strong>{p.label}</strong><span className="muted">{p.note}</span>
-          </button>
-        ))}
-      </div>
-
-      <div className="row wrap">
-        <label>Accent colour
-          <input type="color" value={c.accent} onChange={(e) => set({ accent: e.target.value })} />
-        </label>
-        {(draft.preset === "cyberpunk" || draft.preset === "hacker") && (
-          <div className="row" aria-label="Neon accent suggestions">
-            {NEON_ACCENTS.map((a) => <button key={a} className="dot" style={{ background: a }} aria-label={`Use accent ${a}`} onClick={() => set({ accent: a })} />)}
-          </div>
-        )}
-        {draft.preset === "custom" && <>
-          <label>Background<input type="color" value={c.bg} onChange={(e) => set({ bg: e.target.value })} /></label>
-          <label>Surface<input type="color" value={c.surface} onChange={(e) => set({ surface: e.target.value })} /></label>
-        </>}
-      </div>
-
-      <div className="preview" style={cssVars(draft)} aria-label="Live preview">
-        <div className="pv-bar"><strong>ytm_</strong><span className="muted">live preview</span></div>
-        <div className="pv-card">
-          <strong>Sample video title</strong>
-          <span className="muted">Channel name · Category</span>
-          <div className="row"><button className="btn primary" tabIndex={-1}>Primary</button><button className="btn" tabIndex={-1}>Secondary</button></div>
-        </div>
-      </div>
-      <p className="muted">
-        <Ratio label="Text on background" a={c.text} b={c.bg} /> · <Ratio label="Accent on background" a={c.accent} b={c.bg} />
-      </p>
-
-      <label className="check"><input type="checkbox" checked={draft.reducedMotion} onChange={(e) => set({ reducedMotion: e.target.checked })} /> Reduce motion (turns off the blinking cursor and transitions)</label>
-      <div className="row end">
-        <button className="btn" onClick={() => { resetTheme(); setDraft({ preset: "hacker", accent: null, bg: null, surface: null, reducedMotion: false }); toast("Theme reset to default"); }}>Reset to default</button>
-        <button className="btn primary" disabled={!dirty} onClick={() => { changeTheme(draft); toast("Theme applied", "ok"); }}>Apply theme</button>
-      </div>
-      <p className="muted">Your theme is remembered on this device only.</p>
+      <label>Theme
+        <select value={theme.preset} onChange={(event) => changeTheme({ ...theme, preset: event.target.value })}>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+          <option value="system">System</option>
+        </select>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={theme.reducedMotion}
+          onChange={(event) => changeTheme({ ...theme, reducedMotion: event.target.checked })} />
+        Reduce motion
+      </label>
     </div>
   );
 }
@@ -101,14 +59,16 @@ function YouTubeApi() {
   const s = useLoad(() => api.get("/api/settings"), []);
   const [key, setKey] = useState("");
   const [checking, setChecking] = useState(false);
-  const save = async (v) => { try { await api.put("/api/settings", { yt_api_key: v }); setKey(""); s.reload(); toast(v ? "API key saved on the backend" : "API key removed", "ok"); } catch (e) { toast(e.message, "danger"); } };
+  const [testResult, setTestResult] = useState(null);
+  const save = async (v) => { setTestResult(null); try { await api.put("/api/settings", { yt_api_key: v }); setKey(""); s.reload(); toast(v ? "API key saved on the backend" : "API key removed", "ok"); } catch (e) { toast(e.message, "danger"); } };
   const test = async () => {
     setChecking(true);
+    setTestResult(null);
     try {
-      const feed = await api.get("/api/feed/youtube?mode=popular&region=IN");
-      toast(`YouTube API works — loaded ${feed.videos.length} videos`, "ok");
+      await api.post("/api/settings/youtube/test");
+      setTestResult({ text: "YouTube Data API connection verified.", ok: true });
     } catch (e) {
-      toast(e.message, "danger");
+      setTestResult({ text: e.message, ok: false });
     } finally {
       setChecking(false);
     }
@@ -129,7 +89,9 @@ function YouTubeApi() {
         <button className="btn primary self-end" disabled={!key} onClick={() => save(key)}>Save key</button>
         {s.data?.yt_api_key_set && <button className="btn danger self-end" onClick={() => save("")}>Remove</button>}
       </div>
-      {s.data?.yt_api_key_set && <div className="row end"><button className="btn" disabled={checking} onClick={test}>{checking ? "Testing…" : "Test Home feed"}</button></div>}
+      <ErrorNote error={s.error} onRetry={s.reload} />
+      {testResult && <p className={testResult.ok ? "ok" : "err"} role="status">{testResult.text}</p>}
+      {s.data?.yt_api_key_set && <div className="row end"><button className="btn" disabled={checking} onClick={test}>{checking ? "Testing…" : "Test Connection"}</button></div>}
     </div>
   );
 }
@@ -164,16 +126,41 @@ function Connection() {
   const { toast } = useUI();
   const [srv, setSrv] = useState(localStorage.getItem("ytm.server") || "");
   const [tok, setTok] = useState(localStorage.getItem("ytm.token") || "");
-  const save = () => { localStorage.setItem("ytm.server", srv.trim()); localStorage.setItem("ytm.token", tok.trim()); toast("Saved. Reloading…"); setTimeout(() => location.reload(), 600); };
+  const [checking, setChecking] = useState(false);
+  const save = async (event) => {
+    event.preventDefault();
+    setChecking(true);
+    try {
+      const server = normalizeServer(srv);
+      if (window.Capacitor?.isNativePlatform?.() && (!server || !tok.trim())) {
+        throw new Error("Enter an HTTPS server address and access token");
+      }
+      if (server) {
+        const response = await fetch(server + "/api/settings", {
+          headers: { "X-YTM-Token": tok.trim() }, redirect: "error", signal: AbortSignal.timeout(7000),
+        });
+        if (!response.ok) throw new Error(`Could not authenticate with the backend (HTTP ${response.status})`);
+        const settings = await response.json();
+        if (typeof settings.track_watch_history !== "boolean") throw new Error("This address is not a YT Manager backend");
+      }
+      localStorage.setItem("ytm.server", server);
+      localStorage.setItem("ytm.token", tok.trim());
+      location.reload();
+    } catch (error) {
+      toast(error.message, "danger");
+    } finally {
+      setChecking(false);
+    }
+  };
   return (
     <div className="card">
       <h2>Server connection</h2>
       <p className="muted">The Android app talks to your YT Manager backend. Enter its address (for example https://ytm.example.com) and access token.</p>
-      <div className="row">
-        <label className="grow">Server address<input value={srv} onChange={(e) => setSrv(e.target.value)} placeholder="http://192.168.1.10:8000" /></label>
-        <label className="grow">Access token<input type="password" value={tok} onChange={(e) => setTok(e.target.value)} /></label>
-        <button className="btn primary self-end" onClick={save}>Save</button>
-      </div>
+      <form className="row wrap" onSubmit={save}>
+        <label className="grow">Server address<input type="url" value={srv} onChange={(e) => setSrv(e.target.value)} placeholder="https://ytm.example.com" /></label>
+        <label className="grow">Access token<input type="password" autoComplete="off" value={tok} onChange={(e) => setTok(e.target.value)} /></label>
+        <button className="btn primary self-end" disabled={checking}>{checking ? "Checking…" : "Save connection"}</button>
+      </form>
     </div>
   );
 }
@@ -257,7 +244,7 @@ function Privacy() {
         />
         <span><strong>Track watch history and playback progress</strong><small>When off, new videos and progress are not saved. Existing history is kept until cleared from History.</small></span>
       </label>
-      <p className="muted privacy-disclosure">Your library and playlists stay on this device. Requests to YouTube are used for video metadata, thumbnails, the embedded player, and URLs you choose to download. There are no ads or analytics.</p>
+      <p className="muted privacy-disclosure">Your library and playlists stay on this device. Requests to YouTube are used for video metadata, thumbnails, the embedded player, and search. YT Manager includes no advertising or analytics trackers.</p>
     </div>
   );
 }
@@ -273,6 +260,7 @@ export default function Settings(props) {
       <Playback />
       {!isElectron() && <Connection />}
       <Privacy />
+      <About />
     </section>
   );
 }

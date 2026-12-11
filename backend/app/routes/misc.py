@@ -1,16 +1,15 @@
 import shutil
 import re
-import random
 from pathlib import Path
-from datetime import datetime
+from datetime import timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from .. import downloader, youtube
 from ..config import DEFAULT_DOWNLOAD_DIR, DEFAULT_MAX_CONCURRENT, DEFAULT_MAX_DOWNLOAD_MB, YT_API_KEY
-from ..database import get_db, get_setting, set_setting
+from ..database import get_db, get_setting, set_setting, utcnow
 from ..models import DownloadTask, Playlist, PlaylistItem, Subscription, Video, WatchHistory
 from ..schemas import BackupIn, SettingsIn, SubscriptionIn, WatchIn
 from ..security import parse_youtube_url, require_token, validate_download_folder
@@ -54,7 +53,7 @@ def record_watch(body: WatchIn, db: Session = Depends(get_db)):
     is_completed = body.completed or (duration > 0 and progress >= duration * 0.95)
     item = db.query(WatchHistory).filter(WatchHistory.video_id == history_video_id).first()
     if item:
-        item.watched_at = datetime.utcnow()
+        item.watched_at = utcnow()
         item.progress_seconds = progress
         item.duration_seconds = duration
         item.completed = is_completed
@@ -74,7 +73,7 @@ def record_watch(body: WatchIn, db: Session = Depends(get_db)):
 
 @router.get("/history/watch")
 def get_watch_history(db: Session = Depends(get_db)):
-    rows = db.query(WatchHistory).order_by(WatchHistory.watched_at.desc()).limit(200).all()
+    rows = db.query(WatchHistory).options(joinedload(WatchHistory.video, innerjoin=True)).filter(WatchHistory.video.has()).order_by(WatchHistory.watched_at.desc()).limit(200).all()
     return [{
         "watched_at": r.watched_at.isoformat() + "Z",
         "progress_seconds": r.progress_seconds or 0,
@@ -87,6 +86,12 @@ def get_watch_history(db: Session = Depends(get_db)):
 @router.delete("/history/watch", status_code=204)
 def clear_watch_history(db: Session = Depends(get_db)):
     db.query(WatchHistory).delete()
+    db.commit()
+
+
+@router.delete("/history/watch/{video_id}", status_code=204)
+def remove_watch_entry(video_id: int, db: Session = Depends(get_db)):
+    db.query(WatchHistory).filter_by(video_id=video_id).delete()
     db.commit()
 
 
@@ -105,7 +110,7 @@ def add_subscription(body: SubscriptionIn, db: Session = Depends(get_db)):
             r"(?:youtube\.com/channel/)?(UC[A-Za-z0-9_-]{22})(?:/[^?#]*)?(?:\?[^#]*)?$",
             body.channel_id.strip())
         if not match:
-            raise HTTPException(400, "Enter a YouTube channel ID (UC… with 24 characters) or /channel/ URL")
+            raise HTTPException(400, "Enter a YouTube channel ID (UCâ€¦ with 24 characters) or /channel/ URL")
         channel_id = match.group(1)
 
     name = (body.channel_name or channel_id or "").strip()
@@ -217,6 +222,18 @@ def search_local(q: str, db: Session = Depends(get_db)):
     return {"videos": [v.to_dict() for v in vids], "playlists": [p.to_dict() for p in pls]}
 
 
+@router.post("/settings/youtube/test")
+async def test_youtube(db: Session = Depends(get_db)):
+    key = _api_key(db)
+    if not key:
+        raise HTTPException(400, "Save a YouTube Data API key in Settings first.")
+    try:
+        await youtube.popular("IN", "", key, max_results=1, cache=False)
+    except youtube.YouTubeError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return {"status": "ok"}
+
+
 @router.get("/search/youtube")
 async def search_youtube(q: str, db: Session = Depends(get_db)):
     key = _api_key(db)
@@ -224,8 +241,8 @@ async def search_youtube(q: str, db: Session = Depends(get_db)):
         raise HTTPException(400, "Add a YouTube Data API key in Settings to search YouTube")
     try:
         return await youtube.search(q.strip()[:100], key)
-    except RuntimeError as e:
-        raise HTTPException(502, str(e))
+    except youtube.YouTubeError as e:
+        raise HTTPException(e.status, str(e)) from e
 
 
 @router.get("/feed/youtube")
@@ -251,8 +268,6 @@ async def youtube_feed(mode: str = "popular", region: str = "IN", category: str 
             videos = await youtube.subscribed_videos(channels)
         except RuntimeError as e:
             raise HTTPException(502, str(e))
-        if refresh:
-            random.SystemRandom().shuffle(videos)
         return {"source": "rss", "videos": videos, "channels": channels,
                 "next_page_token": "", "category": category, "query": ""}
 
@@ -261,19 +276,17 @@ async def youtube_feed(mode: str = "popular", region: str = "IN", category: str 
     region = region.upper()
     if len(region) != 2 or not (region.isascii() and region.isalpha()):
         raise HTTPException(400, "Region must be a two-letter country code")
-    if category and category not in {"10", "17", "20", "22", "23", "24", "26", "27", "28"}:
+    if category and category not in {"1", "10", "17", "20", "22", "23", "24", "26", "27", "28"}:
         raise HTTPException(400, "Unsupported YouTube category")
     if mode == "search" and not q.strip():
         raise HTTPException(400, "Enter a search term")
     try:
         if mode == "search":
-            result = await youtube.search_page(q.strip(), region, category, key, page_token)
+            result = await youtube.search_page(q.strip(), region, category, key, page_token, refresh=refresh)
         else:
-            result = await youtube.popular(region, category, key, page_token)
-    except RuntimeError as e:
-        raise HTTPException(502, str(e))
-    if refresh:
-        random.SystemRandom().shuffle(result["videos"])
+            result = await youtube.popular(region, category, key, page_token, refresh=refresh)
+    except youtube.YouTubeError as e:
+        raise HTTPException(e.status, str(e)) from e
     return {"source": "youtube_search" if mode == "search" else "youtube_api",
             "videos": result["videos"], "channels": [],
             "next_page_token": result["next_page_token"], "category": category,
@@ -291,69 +304,83 @@ def backup(db: Session = Depends(get_db)):
                       for p in db.query(Playlist).order_by(Playlist.id)],
         "watch_history": [{
             "video_id": r.video.video_id,
+            "watched_at": r.watched_at.isoformat() + "Z",
             "progress_seconds": r.progress_seconds or 0,
             "duration_seconds": r.duration_seconds or 0,
             "completed": bool(r.completed),
-        } for r in db.query(WatchHistory).order_by(WatchHistory.watched_at.desc()).all()],
+        } for r in db.query(WatchHistory).options(joinedload(WatchHistory.video, innerjoin=True)).filter(WatchHistory.video.has()).order_by(WatchHistory.watched_at.desc()).all()],
     }
+
+
+def _backup_timestamp(value):
+    if value and value.tzinfo:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
 
 
 @router.post("/backup/restore")
 def restore(body: BackupIn, db: Session = Depends(get_db)):
+    videos = {v.video_id: v for v in db.query(Video)}
     added = skipped = 0
-    for v in body.videos:
+    for row in body.videos:
         try:
-            canonical, vid = parse_youtube_url(str(v.get("source_url") or v.get("video_id") and
-                                                   f"https://youtu.be/{v['video_id']}"))
-        except ValueError:
+            canonical, vid = parse_youtube_url(row.source_url or f"https://youtu.be/{row.video_id}")
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if row.video_id and row.video_id != vid:
+            raise HTTPException(422, "Backup video ID does not match its URL")
+        if vid in videos:
             skipped += 1
             continue
-        if db.query(Video).filter(Video.video_id == vid).first():
-            skipped += 1
-            continue
-        tags = v.get("tags", "")
-        db.add(Video(source_url=canonical, video_id=vid, title=str(v.get("title") or f"Video {vid}")[:300],
-                     thumbnail_url=youtube.thumb(vid), channel_name=str(v.get("channel_name") or "")[:200],
-                     category=str(v.get("category") or "General")[:60],
-                     tags=",".join(tags) if isinstance(tags, list) else str(tags)[:300],
-                     notes=str(v.get("notes") or "")[:2000], favorite=bool(v.get("favorite")),
-                     history_only=bool(v.get("history_only"))))
+        tags = ",".join(row.tags) if isinstance(row.tags, list) else row.tags
+        video = Video(source_url=canonical, video_id=vid, title=row.title or f"Video {vid}",
+                      thumbnail_url=youtube.thumb(vid), channel_name=row.channel_name,
+                      duration_seconds=row.duration_seconds,
+                      category=row.category, tags=tags[:300], notes=row.notes,
+                      favorite=row.favorite, history_only=row.history_only,
+                      created_at=_backup_timestamp(row.created_at))
+        db.add(video)
+        videos[vid] = video
         added += 1
-    db.commit()
+    db.flush()
+
+    playlist_names = {name for (name,) in db.query(Playlist.name)}
     made = 0
-    for pl in body.playlists:
-        name = str(pl.get("name") or "").strip()[:100]
-        if not name or db.query(Playlist).filter(Playlist.name == name).first():
+    for row in body.playlists:
+        name = row.name.strip()
+        if not name:
+            raise HTTPException(422, "Backup playlist name cannot be blank")
+        if name in playlist_names:
             continue
-        p = Playlist(name=name, description=str(pl.get("description") or "")[:300])
-        db.add(p)
-        db.flush()
-        pos = 0
-        for vid in pl.get("videos", []):
-            v = db.query(Video).filter(Video.video_id == str(vid)).first()
-            if v:
-                db.add(PlaylistItem(playlist_id=p.id, video_id=v.id, position=pos))
-                pos += 1
+        playlist = Playlist(name=name, description=row.description)
+        for vid in dict.fromkeys(row.videos):
+            if vid not in videos:
+                raise HTTPException(422, "Backup playlist references a missing video")
+            playlist.items.append(PlaylistItem(video=videos[vid], position=len(playlist.items)))
+        db.add(playlist)
+        playlist_names.add(name)
         made += 1
-    db.commit()
+
+    history = {row.video_id: row for row in db.query(WatchHistory)}
     restored_watch = 0
-    for row in getattr(body, "watch_history", []):
-        video = db.query(Video).filter(Video.video_id == str(row.get("video_id") or "")).first()
+    for row in body.watch_history:
+        video = videos.get(row.video_id)
         if not video:
+            raise HTTPException(422, "Backup history references a missing video")
+        watched_at = _backup_timestamp(row.watched_at)
+        item = history.get(video.id)
+        if item and (not watched_at or item.watched_at >= watched_at):
             continue
-        progress = max(0, int(row.get("progress_seconds") or 0))
-        duration = max(0, int(row.get("duration_seconds") or 0))
-        completed = bool(row.get("completed"))
-        if duration > 0:
-            completed = completed or progress >= duration * 0.95
-        item = db.query(WatchHistory).filter(WatchHistory.video_id == video.id).first()
-        if item:
-            item.progress_seconds = progress
-            item.duration_seconds = duration
-            item.completed = completed
-        else:
-            db.add(WatchHistory(video_id=video.id, progress_seconds=progress,
-                                duration_seconds=duration, completed=completed))
+        if not item:
+            item = WatchHistory(video_id=video.id)
+            db.add(item)
+            history[video.id] = item
+        item.watched_at = watched_at or utcnow()
+        item.progress_seconds = row.progress_seconds
+        item.duration_seconds = row.duration_seconds
+        item.completed = row.completed or (
+            row.duration_seconds > 0 and row.progress_seconds >= row.duration_seconds * 0.95
+        )
         restored_watch += 1
     db.commit()
     return {"videos_added": added, "videos_skipped": skipped, "playlists_created": made,

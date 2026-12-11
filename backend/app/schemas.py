@@ -1,3 +1,6 @@
+from datetime import datetime
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -57,11 +60,37 @@ class SettingsIn(BaseModel):
     track_watch_history: bool | None = None
 
 
+class BackupVideo(BaseModel):
+    source_url: str | None = Field(default=None, max_length=500)
+    video_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{11}$")
+    title: str = Field(default="", max_length=300)
+    channel_name: str = Field(default="", max_length=200)
+    category: str = Field(default="General", max_length=60)
+    tags: list[str] | str = Field(default_factory=list)
+    notes: str = Field(default="", max_length=2000)
+    favorite: bool = False
+    history_only: bool = False
+    created_at: datetime | None = None
+    duration_seconds: int | None = Field(default=None, ge=0, le=2147483647)
+
+
+class BackupPlaylist(PlaylistIn):
+    videos: list[str] = Field(default_factory=list, max_length=5000)
+
+
+class BackupWatch(BaseModel):
+    video_id: str = Field(pattern=r"^[A-Za-z0-9_-]{11}$")
+    progress_seconds: int = Field(default=0, ge=0, le=604800)
+    duration_seconds: int = Field(default=0, ge=0, le=604800)
+    completed: bool = False
+    watched_at: datetime | None = None
+
+
 class BackupIn(BaseModel):
-    version: int = 1
-    videos: list[dict] = Field(default_factory=list, max_length=5000)
-    playlists: list[dict] = Field(default_factory=list, max_length=500)
-    watch_history: list[dict] = Field(default_factory=list, max_length=5000)
+    version: Literal[1] = 1
+    videos: list[BackupVideo] = Field(default_factory=list, max_length=5000)
+    playlists: list[BackupPlaylist] = Field(default_factory=list, max_length=500)
+    watch_history: list[BackupWatch] = Field(default_factory=list, max_length=5000)
 
 
 class WatchIn(BaseModel):
