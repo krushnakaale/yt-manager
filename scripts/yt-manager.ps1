@@ -1,7 +1,6 @@
 ﻿param(
-    [Parameter(Mandatory = $true)]
     [ValidateSet('Start', 'Stop', 'Restart', 'Build')]
-    [string]$Action,
+    [string]$Action = 'Start',
     [switch]$NoBrowser
 )
 
@@ -52,34 +51,64 @@ function Test-Imports([string]$Python, [string]$Imports) {
     return $LASTEXITCODE -eq 0
 }
 
+function Install-Runtime([string]$Package, [string]$DownloadPage) {
+    $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+    if (!$winget) {
+        throw "WinGet is unavailable. Install the runtime from $DownloadPage and run this launcher again."
+    }
+    Write-Status "Installing $Package with Windows Package Manager."
+    Invoke-Step $root $winget.Source @('install', '--id', $Package, '--exact', '--source', 'winget',
+        '--silent', '--accept-source-agreements', '--accept-package-agreements')
+
+    # Installers update the persistent PATH. This launcher is already running.
+    $env:Path = @(
+        $env:Path
+        [Environment]::GetEnvironmentVariable('Path', 'Machine')
+        [Environment]::GetEnvironmentVariable('Path', 'User')
+    ) -join ';'
+}
+
+function Find-Python {
+    $launcher = Get-Command py.exe -ErrorAction SilentlyContinue
+    if ($launcher) {
+        foreach ($candidate in '-3.14', '-3.13', '-3.12', '-3.11') {
+            if (Test-Python $launcher.Source @($candidate)) {
+                return @{ Executable = $launcher.Source; Arguments = @($candidate) }
+            }
+        }
+    }
+
+    $candidates = @((Get-Command python.exe -All -ErrorAction SilentlyContinue).Source)
+    foreach ($base in $env:LOCALAPPDATA, $env:ProgramFiles) {
+        if (!$base) { continue }
+        $candidates += Join-Path $base 'Programs\Python\Python312\python.exe'
+        $candidates += Join-Path $base 'Python312\python.exe'
+    }
+    foreach ($candidate in $candidates | Select-Object -Unique) {
+        if ($candidate -and $candidate -notlike '*\Microsoft\WindowsApps\python.exe' -and
+            (Test-Path -LiteralPath $candidate -PathType Leaf) -and (Test-Python $candidate)) {
+            return @{ Executable = $candidate; Arguments = @() }
+        }
+    }
+}
+
 function Initialize-Python {
     $venv = Join-Path $backend '.venv'
     $python = Join-Path $venv 'Scripts\python.exe'
     if (!(Test-Path -LiteralPath $python -PathType Leaf) -or !(Test-Python $python)) {
-        $source = $null
-        $prefix = @()
-        $pyLauncher = Get-Command py.exe -ErrorAction SilentlyContinue
-        if ($pyLauncher) {
-            foreach ($candidate in '-3.14', '-3.13', '-3.12', '-3.11') {
-                if (Test-Python $pyLauncher.Source @($candidate)) {
-                    $source = $pyLauncher.Source
-                    $prefix = @($candidate)
-                    break
-                }
-            }
+        $runtime = Find-Python
+        if (!$runtime) {
+            Install-Runtime 'Python.Python.3.12' 'https://www.python.org/downloads/windows/'
+            $runtime = Find-Python
         }
-        if (!$source) {
-            $pythonCommand = Get-Command python.exe -ErrorAction SilentlyContinue
-            if ($pythonCommand -and (Test-Python $pythonCommand.Source)) { $source = $pythonCommand.Source }
-        }
-        if (!$source) { throw 'Install Python 3.11 through 3.14 and make py.exe or python.exe available on PATH.' }
+        if (!$runtime) { throw 'Python 3.11 through 3.14 could not be located after installation.' }
         if (Test-Path -LiteralPath $venv) {
             $savedName = '.venv.unusable-' + [guid]::NewGuid().ToString('N')
             Rename-Item -LiteralPath $venv -NewName $savedName
             Write-Status "Preserved the unusable virtual environment as backend\$savedName."
         }
         Write-Status 'Creating the backend virtual environment.'
-        Invoke-Step $backend $source ($prefix + @('-m', 'venv', $venv))
+        Invoke-Step $backend $runtime.Executable ($runtime.Arguments + @('-m', 'venv', $venv))
     }
     $requirements = Join-Path $backend 'requirements.txt'
     $marker = Join-Path $venv 'ytm-requirements.sha256'
@@ -87,14 +116,6 @@ function Initialize-Python {
     $previous = if (Test-Path -LiteralPath $marker) { Get-Content -Raw -LiteralPath $marker }
     $installed = Test-Imports $python 'import fastapi, uvicorn, sqlalchemy, httpx, python_multipart, pydantic'
     if (!$installed -or $previous -ne $hash) {
-        $modules = Join-Path $frontend 'node_modules'
-        if (!$previous -and (Test-Path -LiteralPath $modules)) {
-            $resolved = (Resolve-Path -LiteralPath $modules).Path
-            if ($resolved -ne $modules) { throw 'Unexpected frontend dependency path.' }
-            $savedName = 'node_modules.unusable-' + [guid]::NewGuid().ToString('N')
-            Rename-Item -LiteralPath $resolved -NewName $savedName
-            Write-Status "Preserved dependencies from the previous install as frontend\$savedName."
-        }
         Write-Status 'Installing backend dependencies.'
         Invoke-Step $backend $python @('-m', 'pip', 'install', '-r', $requirements)
         Invoke-Step $backend $python @('-m', 'pip', 'check')
@@ -103,13 +124,33 @@ function Initialize-Python {
     return $python
 }
 
+function Find-Node {
+    $candidates = @((Get-Command node.exe -All -ErrorAction SilentlyContinue).Source)
+    foreach ($base in $env:ProgramFiles, $env:ProgramW6432) {
+        if ($base) { $candidates += Join-Path $base 'nodejs\node.exe' }
+    }
+    foreach ($node in $candidates | Select-Object -Unique) {
+        if (!$node -or !(Test-Path -LiteralPath $node -PathType Leaf)) { continue }
+        $npm = Join-Path (Split-Path $node -Parent) 'npm.cmd'
+        if (!(Test-Path -LiteralPath $npm -PathType Leaf)) { continue }
+        $version = $null
+        $reported = & $node --version
+        if ($LASTEXITCODE -eq 0 -and [version]::TryParse(([string]$reported).TrimStart('v'), [ref]$version) -and
+            $version -ge [version]'22.12') {
+            return @{ Node = $node; Npm = $npm }
+        }
+    }
+}
+
 function Initialize-Node {
-    $node = Get-Command node.exe -ErrorAction SilentlyContinue
-    $npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
-    if (!$node -or !$npm) { throw 'Install Node.js 22.12 or newer (with npm) and reopen this launcher.' }
-    $version = [version]((& $node.Source --version).TrimStart('v'))
-    if ($version -lt [version]'22.12') { throw 'Node.js 22.12 or newer is required.' }
-    return @{ Node = $node.Source; Npm = $npm.Source }
+    $runtime = Find-Node
+    if (!$runtime) {
+        Install-Runtime 'OpenJS.NodeJS.LTS' 'https://nodejs.org/en/download'
+        $runtime = Find-Node
+    }
+    if (!$runtime) { throw 'Node.js 22.12 or newer with npm could not be located after installation.' }
+    $env:Path = (Split-Path $runtime.Node -Parent) + ';' + $env:Path
+    return $runtime
 }
 
 function Initialize-Frontend($Toolchain) {
@@ -283,6 +324,7 @@ function Start-Application {
     $env:YTM_PORT = "$backendPort"
     $env:YTM_STOP_FILE = Join-Path $logs "stop-$($state.Instance)"
     $env:YTM_DEV_BACKEND = $state.BackendUrl
+    $env:YTM_ENV = 'development'
     $workspaceData = Join-Path $root '.data'
     if (!$env:YTM_DATA_DIR -and (Test-Path -LiteralPath (Join-Path $workspaceData 'ytmanager.db'))) {
         $env:YTM_DATA_DIR = $workspaceData

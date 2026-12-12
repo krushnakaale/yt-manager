@@ -216,3 +216,231 @@ def test_youtube_chart_cache_and_search_metadata(client, monkeypatch):
     assert search["next_page_token"] == "page-2"
     assert calls[1][1]["pageToken"] == "next"
     assert calls[2][1]["id"] == item["id"]
+
+
+def test_migration_keeps_legacy_downloads_without_quality(client):
+    from app.database import engine
+    from app.migrations import migrate
+
+    with engine.begin() as connection:
+        connection.exec_driver_sql("ALTER TABLE download_tasks DROP COLUMN quality")
+        connection.exec_driver_sql("PRAGMA user_version=1")
+        connection.exec_driver_sql(
+            "INSERT INTO download_tasks (source_url, filename, destination, status) VALUES (?, ?, ?, ?)",
+            ("https://example.org/audio.mp3", "audio.mp3", "audio.mp3", "paused"),
+        )
+
+    migrate()
+    migrate()
+
+    response = client.get("/api/downloads?status=active")
+    assert response.status_code == 200
+    saved, = response.json()
+    assert (saved["filename"], saved["status"], saved["quality"]) == ("audio.mp3", "paused", "best")
+
+
+
+@pytest.mark.parametrize(("output_format", "quality", "signature"), [
+    ("mp3", "128k", b"ID3"),
+    ("mp4", "480p", b"ftyp"),
+])
+def test_direct_media_download_with_conversion(client, monkeypatch, tmp_path, output_format, quality, signature):
+    import subprocess
+    import time
+
+    import httpx
+
+    from app import media
+
+    ffmpeg = media.ffmpeg_path()
+    if not ffmpeg:
+        pytest.skip("FFmpeg is not available")
+    source = tmp_path / "test-source.mp4"
+    subprocess.run([
+        ffmpeg, "-nostdin", "-v", "error",
+        "-f", "lavfi", "-i", "color=size=128x96:rate=12",
+        "-f", "lavfi", "-i", "sine=frequency=440",
+        "-t", "0.25", "-c:v", "libx264", "-c:a", "aac", str(source),
+    ], check=True)
+    original = source.read_bytes()
+
+    class FixtureStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield original
+
+    async def open_stream(*args):
+        return httpx.Response(200, headers={
+            "content-type": "video/mp4", "content-length": str(len(original)),
+        }, stream=FixtureStream())
+
+    monkeypatch.setattr("app.routes.downloads.resolve_public_url", lambda _: "93.184.216.34")
+    monkeypatch.setattr("app.downloader._open_stream", open_stream)
+    assert quality in client.get("/api/downloads/formats").json()[output_format]
+    response = client.post("/api/downloads", json={
+        "url": "https://example.org/test-source.mp4", "format": output_format, "quality": quality,
+    })
+    assert response.status_code == 201
+    task_id = response.json()["id"]
+    for _ in range(100):
+        task = next(item for item in client.get("/api/downloads").json() if item["id"] == task_id)
+        if task["status"] in ("failed", "completed"):
+            break
+        time.sleep(0.05)
+    assert task["status"] == "completed", task["error"]
+    assert task["filename"].endswith("." + output_format)
+    content = client.get(f"/api/downloads/{task_id}/file").content
+    assert signature in content[:16]
+    assert hashlib.sha256(content).hexdigest() == task["sha256"]
+
+
+
+@pytest.mark.parametrize(("mode", "serve_ui", "expected"), [
+    ("development", False, 200), ("production", False, 404), ("development", True, 404),
+])
+def test_docs_are_development_only(tmp_path, mode, serve_ui, expected):
+    import os
+    import subprocess
+    import sys
+
+    static = tmp_path / "ui"
+    static.mkdir()
+    (static / "index.html").write_text("YT Manager", encoding="utf-8")
+    env = {**os.environ, "YTM_ENV": mode, "YTM_DATA_DIR": str(tmp_path),
+           "YTM_STATIC_DIR": str(static) if serve_ui else ""}
+    code = f"""
+from fastapi.testclient import TestClient
+from app.main import app
+with TestClient(app) as client:
+    assert client.get("/docs").status_code == {expected}
+    schema = client.get("/openapi.json")
+    assert schema.status_code == {expected}
+    if schema.status_code == 200:
+        assert "/api/downloads" in schema.json()["paths"]
+    assert client.get("/").status_code == {200 if serve_ui or expected == 200 else 404}
+    assert client.get("/api/health").status_code == 200
+"""
+    subprocess.run([sys.executable, "-c", code], env=env, check=True)
+
+
+@pytest.mark.parametrize(("url", "message"), [
+    ("https://youtu.be/o2mEUn_MvUU?si=test", "playback link"),
+    ("https://www.youtube.com/watch?v=o2mEUn_MvUU&list=PLtest", "playback link"),
+    ("https://music.youtube.com/playlist?list=PLtest", "YouTube playlist"),
+    ("https://www.youtube.com/playlist?list=PLtest", "YouTube playlist"),
+    ("https://www.youtube.com./playlist?list=PLtest", "YouTube playlist"),
+    ("https://www.youtube-nocookie.com/embed/o2mEUn_MvUU", "playback link"),
+])
+def test_download_detects_youtube_video_and_playlist_links(client, url, message):
+    response = client.post("/api/downloads", json={"url": url})
+    assert response.status_code == 400
+    assert message in response.json()["detail"]
+    assert client.get("/api/downloads").json() == []
+
+
+def test_download_worker_with_real_http(tmp_path, client, monkeypatch):
+    import io
+    import time
+    import wave
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    from urllib.parse import urlparse
+
+    # A real HTTP origin serves a generated WAV. Allow only its address in this isolated test.
+    content = io.BytesIO()
+    with wave.open(content, "wb") as audio:
+        audio.setparams((1, 2, 44100, 0, "NONE", "not compressed"))
+        audio.writeframes(bytes(1024 * 1024))
+    payload = content.getvalue()
+    requests = []
+
+    class MediaOrigin(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            byte_range = self.headers.get("Range")
+            requests.append((self.path, byte_range))
+            if self.path == "/retry.wav" and requests.count((self.path, None)) == 1:
+                self.send_error(503)
+                return
+            if byte_range:
+                self.send_error(416)
+                return
+            if self.path == "/playlist.m3u8":
+                self.send_response(200)
+                self.send_header("Content-Type", "application/vnd.apple.mpegurl")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("ETag", '"example"')
+            self.end_headers()
+            try:
+                for offset in range(0, len(payload), 65536):
+                    self.wfile.write(payload[offset:offset + 65536])
+                    self.wfile.flush()
+                    time.sleep(0.07)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), MediaOrigin)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_port}"
+
+    def allow_origin(url):
+        parsed = urlparse(url)
+        assert parsed.hostname == "127.0.0.1" and parsed.port == server.server_port
+        return "127.0.0.1"
+
+    def queue(path):
+        response = client.post("/api/downloads", json={"url": base + path})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    def wait_for(task, matches):
+        for _ in range(150):
+            current = next(row for row in client.get("/api/downloads").json() if row["id"] == task["id"])
+            if matches(current):
+                return current
+            time.sleep(0.025)
+        pytest.fail(f"Unexpected download state: {current['status']} ({current['error']})")
+
+    monkeypatch.setattr("app.routes.downloads.resolve_public_url", allow_origin)
+    monkeypatch.setattr("app.downloader.resolve_public_url", allow_origin)
+    assert client.put("/api/settings", json={"download_folder": str(tmp_path)}).status_code == 200
+    try:
+        cancelled = queue("/cancel.wav")
+        wait_for(cancelled, lambda row: row["status"] == "downloading" and 0 < row["bytes_received"] < len(payload))
+        assert client.post(f"/api/downloads/{cancelled['id']}/cancel").status_code == 200
+        wait_for(cancelled, lambda row: row["status"] == "cancelled")
+        assert not Path(cancelled["destination"]).exists()
+        assert not Path(cancelled["destination"] + ".part").exists()
+
+        retried = queue("/retry.wav")
+        failed = wait_for(retried, lambda row: row["status"] == "failed")
+        assert "503" in failed["error"]
+        assert client.post(f"/api/downloads/{retried['id']}/resume").status_code == 200
+        done = wait_for(retried, lambda row: row["status"] == "completed")
+        assert done["sha256"] == hashlib.sha256(payload).hexdigest()
+        assert Path(done["destination"]).read_bytes() == payload
+        assert client.get(f"/api/downloads/{done['id']}/file").content == payload
+
+        paused = queue("/resume.wav")
+        wait_for(paused, lambda row: row["status"] == "downloading" and 0 < row["bytes_received"] < len(payload))
+        assert client.post(f"/api/downloads/{paused['id']}/pause").status_code == 200
+        wait_for(paused, lambda row: row["status"] == "paused")
+        assert client.post(f"/api/downloads/{paused['id']}/resume").status_code == 200
+        done = wait_for(paused, lambda row: row["status"] == "completed")
+        assert any(path == "/resume.wav" and byte_range for path, byte_range in requests)
+        assert Path(done["destination"]).read_bytes() == payload
+
+        manifest = queue("/playlist.m3u8")
+        rejected = wait_for(manifest, lambda row: row["status"] == "failed")
+        assert "playback manifest" in rejected["error"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()

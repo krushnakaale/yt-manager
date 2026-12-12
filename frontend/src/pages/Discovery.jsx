@@ -209,11 +209,13 @@ function Feed({ mode, category, query, savedVideos, playlists, onSaved }) {
   };
   return (
     <>
-      <div className="home-heading">
-        <h2>{isSearchFeed ? "YouTube results" : isRssFeed ? "Latest YouTube videos" : "Popular on YouTube · India"}</h2>
-        <button className="btn" disabled={refreshing || loadingMore}
-          onClick={() => load("", true)}>{refreshing ? "Refreshing…" : "Refresh"}</button>
-      </div>
+      {mode !== "popular" && (
+        <div className="home-heading">
+          <h2>{isSearchFeed ? "YouTube results" : "Latest YouTube videos"}</h2>
+          <button className="btn" disabled={refreshing || loadingMore}
+            onClick={() => load("", true)}>{refreshing ? "Refreshing…" : "Refresh"}</button>
+        </div>
+      )}
       <ErrorNote error={error} onRetry={() => load()} />
       <ErrorNote error={subscriptions.error} onRetry={subscriptions.reload} />
       {isRssFeed && (

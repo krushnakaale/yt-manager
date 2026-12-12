@@ -7,13 +7,13 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
-from .. import downloader
+from .. import downloader, media
 from ..config import DEFAULT_DOWNLOAD_DIR, MAX_UPLOAD_MB
 from ..database import get_db, get_setting, utcnow
 from ..models import DownloadTask
 from ..schemas import DownloadIn
 from ..security import (RISKY_EXT, filename_from_url, is_inside, require_token, resolve_public_url,
-                        safe_filename, unique_path, validate_download_folder, YT_HOSTS)
+                        safe_filename, unique_path, validate_download_folder, youtube_download_kind)
 
 router = APIRouter(prefix="/api/downloads", dependencies=[Depends(require_token)], tags=["downloads"])
 FINISHED = ("completed", "failed", "cancelled")
@@ -31,7 +31,7 @@ def _task(db, tid) -> DownloadTask:
 
 
 def _out(t):
-    return t.to_dict(speed=downloader.speed_of(t.id))
+    return {**t.to_dict(speed=downloader.speed_of(t.id)), "phase": downloader.live.get(t.id, {}).get("phase")}
 
 
 @router.get("")
@@ -46,12 +46,31 @@ def list_tasks(status: str = "", db: Session = Depends(get_db)):
     return [_out(t) for t in qs.order_by(DownloadTask.id.desc()).limit(500)]
 
 
+@router.get("/formats")
+def download_formats():
+    return {"original": [], **media.PROFILES} if media.ffmpeg_path() else {"original": []}
+
+
 @router.post("", status_code=201)
 async def create(body: DownloadIn, db: Session = Depends(get_db)):
+    output_format = (body.format or "original").lower()
+    if output_format == "video":  # Legacy callers requested the original file this way.
+        output_format = "original"
+    quality = body.quality or "best"
+    if output_format == "original":
+        quality = "best"
+    elif output_format not in media.PROFILES or quality not in media.PROFILES[output_format]:
+        raise HTTPException(400, "Choose a supported format and quality.")
+    elif not media.ffmpeg_path():
+        raise HTTPException(503, "FFmpeg is unavailable on the backend. Select Original instead.")
+
     try:
         url = httpx.URL(body.url.strip()).copy_with(fragment=None)
-        if body.is_playlist or url.host in YT_HOSTS or url.host.endswith((".youtube.com", ".googlevideo.com")):
-            raise ValueError("Use a permitted direct file link, such as an export from your account")
+        source = youtube_download_kind(str(url))
+        if body.is_playlist or source == "playlist":
+            raise ValueError("A YouTube playlist is not a downloadable file. For your own uploads, export the files in YouTube Studio or Google Takeout, then import them.")
+        if source:
+            raise ValueError("A YouTube playback link is not a downloadable file. Use an authorized direct file URL or import your own YouTube Studio export.")
         if body.custom_path:
             raise ValueError("Choose a download folder in Settings")
         await asyncio.wait_for(asyncio.to_thread(resolve_public_url, str(url)), timeout=10)
@@ -63,14 +82,19 @@ async def create(body: DownloadIn, db: Session = Depends(get_db)):
 
     if db.query(DownloadTask).filter(
         DownloadTask.source_url == str(url),
+        DownloadTask.output_format == output_format,
+        DownloadTask.quality == quality,
         DownloadTask.status.in_(("queued", "downloading", "paused")),
     ).first():
         raise HTTPException(409, "This file is already in the queue")
 
     name = safe_filename(body.filename) if body.filename else filename_from_url(str(url))
     reserved = {row.destination for row in db.query(DownloadTask)}
+    if output_format != "original":
+        name = f"{Path(name).stem}.{output_format}"
     dest = unique_path(folder, name, reserved)
-    t = DownloadTask(source_url=str(url), filename=dest.name, destination=str(dest), status="queued")
+    t = DownloadTask(source_url=str(url), filename=dest.name, destination=str(dest), status="queued",
+                     output_format=output_format, quality=quality)
     if dest.suffix.lower() in RISKY_EXT:
         t.warning = "Executable or script file type"
     db.add(t)
@@ -145,7 +169,7 @@ async def cancel(tid: int, db: Session = Depends(get_db)):
 
 @router.get("/{tid}/file")
 def get_file(tid: int, db: Session = Depends(get_db)):
-    """Lets the Android app copy a finished file from the server to the phone."""
+    """Serve a completed file as an attachment to web and native clients."""
     t = _task(db, tid)
     p = Path(t.destination)
     if t.status != "completed" or not p.is_file() or not is_inside(p, download_folder(db)):

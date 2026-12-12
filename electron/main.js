@@ -19,7 +19,7 @@ function startBackend() {
   const staticDir = app.isPackaged ? path.join(process.resourcesPath, "frontend") : path.join(__dirname, "..", "frontend", "dist");
   stopFile = path.join(app.getPath("userData"), `stop-${cfg.instance}`);
   const env = {
-    ...process.env, YTM_PORT: String(cfg.port), YTM_TOKEN: cfg.token,
+    ...process.env, YTM_ENV: "production", YTM_PORT: String(cfg.port), YTM_TOKEN: cfg.token,
     YTM_DATA_DIR: app.getPath("userData"), YTM_STATIC_DIR: staticDir,
     YTM_INSTANCE: cfg.instance, YTM_STOP_FILE: stopFile,
   };

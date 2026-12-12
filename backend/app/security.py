@@ -23,6 +23,22 @@ YT_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.co
 _ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 
+def youtube_download_kind(url: str) -> str | None:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").rstrip(".")
+    if host in ("googlevideo.com", "youtube-nocookie.com") or host.endswith((".googlevideo.com", ".youtube-nocookie.com")):
+        return "playback"
+    if host not in YT_HOSTS and not host.endswith(".youtube.com"):
+        return None
+    if parsed.path.rstrip("/") == "/playlist" or (
+        "list" in parse_qs(parsed.query) and parsed.path.rstrip("/") == "/watch"
+        and "v" not in parse_qs(parsed.query)
+    ):
+        return "playlist"
+    return "video"
+
+
+
 def parse_youtube_url(raw: str) -> tuple[str, str]:
     """Return (canonical_url, video_id) or raise ValueError."""
     raw = (raw or "").strip()

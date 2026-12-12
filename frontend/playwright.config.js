@@ -16,7 +16,7 @@ export default defineConfig({
       command: `"${process.env.YTM_TEST_PYTHON || "python"}" run.py`,
       cwd: "../backend",
       url: "http://127.0.0.1:18000/api/health",
-      env: { YTM_PORT: "18000", YTM_DATA_DIR: database, YTM_TOKEN: "", YTM_INSTANCE: "", YTM_YT_API_KEY: "" },
+      env: { YTM_PORT: "18000", YTM_DATA_DIR: database, YTM_DOWNLOAD_DIR: join(database, "downloads"), YTM_TOKEN: "", YTM_INSTANCE: "", YTM_YT_API_KEY: "" },
     },
     {
       command: "npm run dev -- --host localhost --port 15173 --bypass-lock",

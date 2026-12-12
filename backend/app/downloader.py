@@ -7,14 +7,16 @@ import logging
 import os
 import re
 import shutil
+from tempfile import TemporaryDirectory
 from pathlib import Path
 
 import httpx
 
+from . import media
 from .config import DEFAULT_MAX_CONCURRENT, DEFAULT_MAX_DOWNLOAD_MB, MAX_DOWNLOAD_SECONDS, DEFAULT_DOWNLOAD_DIR
 from .database import SessionLocal, get_setting, utcnow
 from .models import DownloadTask
-from .security import RISKY_EXT, resolve_public_url, is_inside, YT_HOSTS
+from .security import RISKY_EXT, resolve_public_url, is_inside, youtube_download_kind
 
 log = logging.getLogger("ytm.downloader")
 live: dict[int, dict] = {}          # task_id -> {"job": asyncio.Task, "speed": float, "reason": str|None}
@@ -94,12 +96,11 @@ def part_path(t: DownloadTask) -> Path:
 
 def can_retry(task):
     try:
-        host = httpx.URL(task.source_url).host
-    except httpx.InvalidURL:
+        url = httpx.URL(task.source_url)
+        return (task.status in ("paused", "failed") and url.scheme in ("http", "https")
+                and bool(url.host) and not youtube_download_kind(str(url)))
+    except (httpx.InvalidURL, ValueError):
         return False
-    return task.status in ("paused", "failed") and host and host not in YT_HOSTS and not host.endswith(
-        (".youtube.com", ".googlevideo.com")
-    )
 
 
 def remove_partial(db, task):
@@ -161,7 +162,7 @@ def _fail(db, task_id: int, msg: str):
 async def _open_stream(client: httpx.AsyncClient, url: str, resume_from: int, etag: str) -> httpx.Response:
     for _ in range(6):                                   # at most 5 redirects, each re-validated
         target = httpx.URL(url)
-        if target.host in YT_HOSTS or target.host.endswith((".youtube.com", ".googlevideo.com")):
+        if youtube_download_kind(str(target)):
             raise DownloadError("Use a permitted direct file link")
         ip = await asyncio.wait_for(asyncio.to_thread(resolve_public_url, url), timeout=10)
         headers = {"Host": target.netloc.decode("ascii")}
@@ -176,7 +177,10 @@ async def _open_stream(client: httpx.AsyncClient, url: str, resume_from: int, et
             await resp.aclose()
             if not loc:
                 raise DownloadError("Redirect without a target")
-            url = str(httpx.URL(url).join(loc))
+            redirect = target.join(loc)
+            if target.scheme == "https" and redirect.scheme != "https":
+                raise DownloadError("The file host redirected from HTTPS to an insecure URL")
+            url = str(redirect)
             continue
         return resp
     raise DownloadError("Too many redirects")
@@ -193,6 +197,10 @@ async def _transfer(db, t: DownloadTask):
         raise DownloadError("Select the task's original download folder in Settings")
     if destination.exists():
         raise DownloadError("A file already exists at the destination")
+    converting = t.output_format and t.output_format != "original"
+    if converting and part.is_file() and t.total_bytes and part.stat().st_size == t.total_bytes == t.bytes_received:
+        await _finish(db, t, part, destination, t.bytes_received, max_bytes)
+        return
     resume_from = part.stat().st_size if t.etag and part.exists() else 0
 
     timeout = httpx.Timeout(30.0, connect=15.0)
@@ -201,14 +209,23 @@ async def _transfer(db, t: DownloadTask):
         headers={"User-Agent": "YTManager/2.0", "Accept-Encoding": "identity"},
     ) as client:
         resp = await _open_stream(client, t.source_url, resume_from, t.etag)
+        if resume_from and resp.status_code == 416:
+            await resp.aclose()
+            part.unlink(missing_ok=True)
+            t.etag, t.bytes_received = "", 0
+            db.commit()
+            resume_from = 0
+            resp = await _open_stream(client, t.source_url, 0, "")
         try:
-            if resp.status_code == 416:
-                part.unlink(missing_ok=True)
-                raise DownloadError("Saved partial file no longer matches the server. Press Resume to restart.")
             if resp.status_code not in (200, 206):
                 raise DownloadError(f"Server answered with HTTP {resp.status_code}")
-            if "text/html" in resp.headers.get("content-type", "").lower():
-                raise DownloadError("This link opens a web page, not a downloadable file")
+            media_type = resp.headers.get("content-type", "").split(";", 1)[0].lower().strip()
+            if media_type in {"text/html", "application/xhtml+xml"}:
+                raise DownloadError("This link opens a web page. Paste a direct file URL instead.")
+            if media_type in {"application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml"}:
+                raise DownloadError("This link is a playback manifest. Use an authorized standalone media file or an official export.")
+            if resp.headers.get("content-encoding", "identity").lower() != "identity":
+                raise DownloadError("The file server returned an unsupported content encoding")
 
             etag = resp.headers.get("etag", "")
             length = int(resp.headers.get("content-length") or 0)
@@ -255,12 +272,37 @@ async def _transfer(db, t: DownloadTask):
         finally:
             await resp.aclose()
 
-    digest = await asyncio.to_thread(_sha256, part)
-    os.link(part, destination)
-    part.unlink()
+    await _finish(db, t, part, destination, received, max_bytes)
+
+
+async def _finish(db, t, part, destination, received, max_bytes):
+    if t.output_format and t.output_format != "original":
+        t.bytes_received = t.total_bytes = received
+        db.commit()
+        live[t.id]["speed"] = 0.0
+        live[t.id]["phase"] = "converting"
+        # Conversion happens in a private temporary directory on the destination volume.
+        with TemporaryDirectory(prefix=".ytm-convert-", dir=part.parent) as directory:
+            converted = Path(directory) / f"output.{t.output_format}"
+            await media.convert(part, converted, t.output_format, t.quality, max_bytes)
+            received = converted.stat().st_size
+            digest = await asyncio.to_thread(_sha256, converted)
+            _publish(converted, destination)
+    else:
+        digest = await asyncio.to_thread(_sha256, part)
+        _publish(part, destination)
+    part.unlink(missing_ok=True)
     t.bytes_received = t.total_bytes = received
     t.sha256, t.status, t.completed_at = digest, "completed", utcnow()
     db.commit()
+
+
+def _publish(source: Path, destination: Path):
+    # Windows rename is atomic and fails when the destination exists, including on FAT/exFAT.
+    if os.name == "nt":
+        source.rename(destination)
+    else:
+        os.link(source, destination)
 
 
 def _sha256(p: Path) -> str:

@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .config import CORS_ORIGINS, MAX_JSON_BODY, MAX_UPLOAD_MB, RATE_LIMIT_PER_MIN, STATIC_DIR
+from .config import CORS_ORIGINS, DEVELOPMENT, MAX_JSON_BODY, MAX_UPLOAD_MB, RATE_LIMIT_PER_MIN, STATIC_DIR
 from .database import SessionLocal
 from .migrations import migrate
 from .models import DownloadTask
@@ -38,7 +38,12 @@ async def lifespan(_app):
         await downloader.shutdown()
 
 
-app = FastAPI(title="YT Manager API", version="2.0.0", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app = FastAPI(
+    title="YT Manager API", version="2.0.0",
+    docs_url="/docs" if DEVELOPMENT else None,
+    openapi_url="/openapi.json" if DEVELOPMENT else None,
+    redoc_url=None, swagger_ui_oauth2_redirect_url=None, lifespan=lifespan,
+)
 
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["*"],
                    allow_headers=["Content-Type", "X-YTM-Token"])
@@ -78,6 +83,12 @@ async def limits(request: Request, call_next):
 def health():
     return {"status": "ok", "app": "yt-manager", "version": app.version,
             "instance": os.getenv("YTM_INSTANCE", "")}
+
+
+if DEVELOPMENT:
+    @app.get("/", include_in_schema=False)
+    def development_index():
+        return {"app": "yt-manager", "health": "/api/health", "docs": "/docs", "openapi": "/openapi.json"}
 
 
 for r in (videos.router, playlists.router, downloads.router, misc.router):

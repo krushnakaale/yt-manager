@@ -1,5 +1,6 @@
 """Central configuration. Everything sensitive comes from environment variables."""
 import os
+import sys
 from pathlib import Path
 
 DATA_DIR = Path(os.getenv("YTM_DATA_DIR", Path.home() / ".ytmanager")).expanduser()
@@ -14,6 +15,7 @@ DB_URL = f"sqlite:///{(DATA_DIR / 'ytmanager.db').as_posix()}"
 API_TOKEN = os.getenv("YTM_TOKEN", "")          # per-launch secret (set by Electron)
 YT_API_KEY = os.getenv("YTM_YT_API_KEY", "")    # optional, never sent to the frontend
 STATIC_DIR = os.getenv("YTM_STATIC_DIR", "")    # built React app (served by backend in the .exe)
+DEVELOPMENT = os.getenv("YTM_ENV") == "development" and not STATIC_DIR and not getattr(sys, "frozen", False)
 
 CORS_ORIGINS = [o for o in os.getenv(
     "YTM_CORS",

@@ -44,7 +44,7 @@ class OrderIn(BaseModel):
 class DownloadIn(BaseModel):
     url: str = Field(max_length=2000)
     filename: str | None = Field(default=None, max_length=200)
-    format: str | None = Field(default="video", max_length=20)
+    format: str | None = Field(default="original", max_length=20)
     quality: str | None = Field(default="best", max_length=20)
     custom_path: str | None = Field(default=None, max_length=500)
     is_playlist: bool = Field(default=False)

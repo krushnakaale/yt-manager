@@ -27,6 +27,11 @@ for (const restart of [false, true]) {
     backend = config.apiBase;
     const health = await page.request.get(new URL("/api/health", backend).href);
     if (!health.ok() || (await health.json()).app !== "yt-manager") throw new Error("Sidecar health failed");
+    for (const path of ["/docs", "/openapi.json"]) {
+      expect((await page.request.get(new URL(path, backend).href)).status()).toBe(404);
+    }
+    expect((await page.request.get(new URL("/api/downloads", backend).href)).status()).toBe(401);
+    expect(await page.evaluate(() => window.open("about:blank") === null)).toBe(true);
     await page.getByRole("link", { name: "Playlists", exact: true }).click();
     if (!restart) {
       await page.getByLabel("Playlist name").fill(playlistName);
@@ -41,4 +46,4 @@ for (const restart of [false, true]) {
     if (!stopped) throw new Error("Sidecar was still serving requests after Electron exited");
   }
 }
-console.log("PASS Windows desktop startup, title, authenticated playlist workflow, restart, and shutdown");
+console.log("PASS Windows desktop startup, title, protected routes, popup blocking, authenticated playlist workflow, restart, and shutdown");

@@ -13,19 +13,22 @@ YT Manager is a local-first workspace for organizing YouTube links, building pla
 
 ## Start on Windows
 
-Install [Python 3.11–3.14](https://www.python.org/downloads/) and [Node.js 22.12 or newer with npm](https://nodejs.org/). Then double-click **`start-yt-manager.bat`**. On the first launch, the script sets up Python and frontend dependencies. It checks FastAPI, starts Vite, and opens the browser after confirming that Vite can reach FastAPI.
+Double-click **`start-yt-manager.bat`**. The launcher reuses compatible Python and Node.js installations. When a runtime is missing, it uses WinGet to install Python 3.12 or Node.js LTS with npm. Then it installs Python dependencies into the project virtual environment, installs frontend dependencies from the lockfile, checks FastAPI, and opens the application in your browser.
 
-| File | What it does |
+The first run needs internet access. Windows may ask for permission to install a missing runtime. If WinGet is unavailable, install [Python 3.11–3.14](https://www.python.org/downloads/windows/) and [Node.js 22.12 or newer with npm](https://nodejs.org/en/download), then run the same BAT file.
+
+| Command | What it does |
 | --- | --- |
 | `start-yt-manager.bat` | Starts the app or opens the existing instance |
-| `run_dev.bat` | Runs the same launcher |
-| `restart-yt-manager.bat` | Restarts the processes started by this workspace’s launcher |
-| `stop-yt-manager.bat` | Stops the processes started by this workspace’s launcher |
-| `build_windows.bat` | Builds the web app and verifies the packaged backend before building the x64 installer |
+| `start-yt-manager.bat Restart` | Restarts the processes started by this workspace’s launcher |
+| `start-yt-manager.bat Stop` | Stops the processes started by this workspace’s launcher |
+| `start-yt-manager.bat Build` | Builds the web app and verifies the packaged backend before building the x64 installer |
 
 The default browser address is [http://localhost:5173](http://localhost:5173). FastAPI defaults to [http://127.0.0.1:8000/api/health](http://127.0.0.1:8000/api/health). If a port is in use, the launcher selects an available port and prints the actual browser URL. Use `-NoBrowser` to skip opening a tab.
 
 Check `logs/startup.log`, `logs/backend.log`, `logs/frontend.log`, and `logs/build.log` for details. The installer is generated in `electron/dist/` and bundles the application’s Python and Electron runtimes.
+
+The Windows source launcher also enables the backend development index at [http://127.0.0.1:8000/](http://127.0.0.1:8000/), [Swagger UI](http://127.0.0.1:8000/docs), and [OpenAPI JSON](http://127.0.0.1:8000/openapi.json). For a manually started source backend, set `YTM_ENV=development` before running it. Packaged and static-serving builds keep documentation disabled.
 
 ## Features
 
@@ -35,12 +38,16 @@ Check `logs/startup.log`, `logs/backend.log`, `logs/frontend.log`, and `logs/bui
 - **Downloads** supports direct URLs and owned-file imports. The queue records bytes transferred, verifies completed files with SHA-256, and resumes a partial transfer when the file server supplies a matching strong ETag and range. YouTube watch and playlist URLs are available through the embedded player.
 - **Settings** includes Light, Dark, and System themes, autoplay, privacy, storage, and JSON backup. A restore merges valid library, playlist, and history records into a single transaction. Settings, secrets, and downloaded files live outside that JSON backup.
 
+For an authorized direct file URL, Downloads can save the original or convert it after transfer to MP4 (up to 480p, 720p, or 1080p) or MP3 (128, 192, or 320 kbps). The source launcher installs a development FFmpeg runtime with the backend dependencies. Packaged installations can enable conversion by making FFmpeg available on PATH and restarting the application.
+
+To import your own YouTube uploads, download them from [YouTube Studio](https://studio.youtube.com/) or [Google Takeout](https://takeout.google.com/), then choose **Downloads → Import my file**. Extract a Takeout archive before importing its individual media files. For URL downloads, paste a standalone file URL you are authorized to use. YouTube watch URLs, playlist URLs, and streaming manifests are playback sources.
+
 ## Build and develop
 
 For a Windows installer, run the following from the project directory. A successful build produces an x64 NSIS installer in `electron/dist/`.
 
 ```bat
-build_windows.bat
+start-yt-manager.bat Build
 ```
 
 From a shell, you can also run the backend and web client separately. Run the following in two terminals from the project directory.

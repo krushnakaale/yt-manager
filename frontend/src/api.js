@@ -54,6 +54,7 @@ export const api = {
   del: (p) => json(p, { method: "DELETE" }),
   upload: (p, file) => { const f = new FormData(); f.append("file", file); return json(p, { method: "POST", form: f }); },
   blob: async (p) => (await raw(p)).blob(),
+  downloadLink: (p) => token() ? null : apiBase() + p,
   health: async () => {
     try {
       const response = await fetch(apiBase() + "/api/health", {

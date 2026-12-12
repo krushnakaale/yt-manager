@@ -44,4 +44,4 @@ jobs:
         shell: cmd
         env:
           YTM_NO_PAUSE: "1"
-        run: build_windows.bat
+        run: start-yt-manager.bat Build

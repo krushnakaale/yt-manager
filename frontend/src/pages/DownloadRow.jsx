@@ -18,13 +18,25 @@ export default function DownloadRow({ t, reload }) {
   };
   const save = async () => { try { await saveToDevice(t); toast("Saved to Documents/YTManager", "ok"); } catch (e) { toast("Could not save: " + e.message, "danger"); } };
 
+  const filePath = "/api/downloads/" + t.id + "/file";
+  const browserLink = api.downloadLink(filePath);
+
+  const saveInBrowser = async () => {
+    const blob = await api.blob(filePath);
+    const url = URL.createObjectURL(blob);
+    const link = Object.assign(document.createElement("a"), { href: url, download: t.filename });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
     <div className={"card dl " + t.status}>
       <div className="row" style={{ alignItems: "center", gap: "0.5rem" }}>
         <strong className="grow ell" title={t.filename}>{t.filename}</strong>
-        <span className={"badge " + t.status}>{LABEL[t.status]}</span>
+        <span className={"badge " + t.status}>{t.phase === "converting" ? "Converting" : LABEL[t.status]}</span>
       </div>
-      {["queued", "downloading", "paused"].includes(t.status) && (
+      {t.format && t.format !== "original" && <div className="muted">{t.format.toUpperCase()} · {t.quality}</div>}
+      {["queued", "downloading", "paused"].includes(t.status) && t.phase !== "converting" && (
         <>
           <div className="bar" role="progressbar" aria-valuenow={t.total_bytes ? pct(t) : undefined} aria-valuemin={0} aria-valuemax={100} aria-label={`Progress for ${t.filename}`}>
             <i style={{ width: `${t.total_bytes ? pct(t) : 0}%` }} />
@@ -47,6 +59,11 @@ export default function DownloadRow({ t, reload }) {
         {t.status === "completed" && !missing && window.ytm && <>
           <button className="btn" onClick={() => window.ytm.showItem(t.destination)}>Show in folder</button>
         </>}
+        {t.status === "completed" && !missing && !window.ytm && !isAndroid() && (
+          browserLink
+            ? <a className="btn" href={browserLink} download={t.filename}>Save file</a>
+            : <button className="btn" onClick={act(saveInBrowser)}>Save file</button>
+        )}
         {t.status === "completed" && !missing && isAndroid() && <button className="btn" onClick={save}>Save to device</button>}
         {t.status === "completed" && !missing && isAndroid() && localAudio && <button className="btn" onClick={async () => {
           try { await playOwnedAudioInBackground(t); toast("Playing your local audio in the background", "ok"); }

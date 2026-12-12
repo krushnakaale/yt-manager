@@ -230,12 +230,8 @@ test("discovery renders, filters, paginates, and adds videos to a playlist", asy
   expect(geometry).toEqual({ overflow: true, scrollbar: "none", rows: 1 });
   await controls.getByRole("button", { name: "Film & animation", exact: true }).focus();
   await expect.poll(() => controls.evaluate((row) => row.scrollLeft)).toBeGreaterThan(0);
-  const firstCard = discovery.locator(".youtube-card h3").first();
-  await expect(firstCard).toHaveText(first.title);
-  for (const title of [alternative.title, first.title]) {
-    await discovery.getByRole("button", { name: "Refresh", exact: true }).click();
-    await expect(firstCard).toHaveText(title);
-  }
+  await expect(discovery.getByRole("heading", { name: /Popular on YouTube/ })).toHaveCount(0);
+  await expect(discovery.getByRole("button", { name: "Refresh", exact: true })).toHaveCount(0);
   const filtered = page.waitForRequest((request) => new URL(request.url()).searchParams.get("category") === "10");
   await discovery.getByRole("button", { name: "Music", exact: true }).click();
   await filtered;
@@ -321,4 +317,20 @@ test("live YouTube RSS, key rejection, library and official embed", async ({ pag
     const message = await player.locator(".ytp-error-content").innerText({ timeout: 1500 }).catch(() => "");
     console.log("Media playback could not be verified." + (message ? " YouTube: " + message.trim() : ""));
   }
+});
+
+test("live direct video URL can be queued and saved in the browser", async ({ page }) => {
+  test.skip(process.env.YTM_LIVE_DOWNLOADS !== "1" || !!process.env.YTM_TEST_URL,
+    "Opt-in live download against the isolated backend");
+  await page.goto("/#/downloads");
+  await page.getByLabel("Direct file URL").fill("https://mdn.github.io/shared-assets/videos/flower.webm");
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Queue download" }).click();
+  const save = page.getByRole("link", { name: "Save file", exact: true });
+  await expect(save).toBeVisible({ timeout: 20000 });
+  const pending = page.waitForEvent("download");
+  await save.click();
+  const file = await pending;
+  expect(file.suggestedFilename()).toBe("flower.webm");
+  expect(await file.failure()).toBeNull();
 });

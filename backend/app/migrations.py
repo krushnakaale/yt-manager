@@ -31,4 +31,16 @@ def migrate():
                 "CREATE UNIQUE INDEX IF NOT EXISTS ix_subscriptions_channel_id ON subscriptions (channel_id)"
             )
             connection.exec_driver_sql("PRAGMA user_version=1")
+        if version < 2:
+            columns = {column["name"] for column in inspect(connection).get_columns("download_tasks")}
+            if "quality" not in columns:
+                connection.exec_driver_sql("ALTER TABLE download_tasks ADD COLUMN quality VARCHAR(20) DEFAULT 'best'")
+            connection.exec_driver_sql("PRAGMA user_version=2")
+        if version < 3:
+            columns = {column["name"] for column in inspect(connection).get_columns("download_tasks")}
+            if "output_format" not in columns:
+                connection.exec_driver_sql(
+                    "ALTER TABLE download_tasks ADD COLUMN output_format VARCHAR(20) DEFAULT 'original'"
+                )
+            connection.exec_driver_sql("PRAGMA user_version=3")
         connection.commit()

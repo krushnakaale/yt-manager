@@ -70,6 +70,7 @@ class DownloadTask(Base):
     total_bytes = Column(Integer, default=0)
     error = Column(String(500), default="")
     warning = Column(String(300), default="")
+    output_format = Column(String(20), default="original")
     quality = Column(String(20), default="best")
     etag = Column(String(500), default="")
     sha256 = Column(String(64), default="")
@@ -85,7 +86,7 @@ class DownloadTask(Base):
             "destination": self.destination, "folder": str(Path(self.destination).parent),
             "status": self.status, "can_retry": bool(can_retry(self)), "bytes_received": self.bytes_received or 0,
             "total_bytes": self.total_bytes or 0, "speed": speed, "error": self.error or "",
-            "warning": self.warning or "", "quality": self.quality or "best",
+            "warning": self.warning or "", "format": self.output_format or "original", "quality": self.quality or "best",
             "sha256": self.sha256 or "",
             "file_exists": exists, "created_at": iso(self.created_at), "completed_at": iso(self.completed_at),
         }
