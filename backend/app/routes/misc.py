@@ -261,14 +261,19 @@ async def youtube_feed(mode: str = "popular", region: str = "IN", category: str 
         channels = [{"channel_id": sub.channel_id, "channel_name": sub.channel_name}
                     for sub in db.query(Subscription).filter(Subscription.channel_id.isnot(None))
                     .order_by(Subscription.channel_name).limit(20).all()]
-        if not channels:
-            return {"source": "rss", "videos": [], "channels": [],
-                    "next_page_token": "", "category": category, "query": ""}
+        using_default_channels = not channels
+        if using_default_channels:
+            channels = [
+                {"channel_id": "UCBJycsmduvYEL83R_U4JriQ", "channel_name": "Marques Brownlee"},
+                {"channel_id": "UCsTcErHg8oDvUnTzoqsYeNw", "channel_name": "Unbox Therapy"},
+                {"channel_id": "UCsooa4yRKGN_zEE8iknghZA", "channel_name": "TED-Ed"},
+            ]
         try:
             videos = await youtube.subscribed_videos(channels)
         except RuntimeError as e:
-            raise HTTPException(502, str(e))
+            raise HTTPException(502, str(e)) from e
         return {"source": "rss", "videos": videos, "channels": channels,
+                "using_default_channels": using_default_channels,
                 "next_page_token": "", "category": category, "query": ""}
 
     if not key:

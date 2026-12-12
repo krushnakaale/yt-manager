@@ -7,6 +7,38 @@ import {
 import { ErrorNote, useUI } from "../ui.jsx";
 import About from "./About.jsx";
 
+function AddVideo() {
+  const { toast } = useUI();
+  const [url, setUrl] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const save = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      await api.post("/api/videos", { url: url.trim() });
+      setUrl("");
+      toast("Saved to library", "ok");
+    } catch (error) {
+      toast(error.message, "danger");
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <section className="card" aria-labelledby="add-video-heading">
+      <h2 id="add-video-heading">Add to library</h2>
+      <form className="row wrap" onSubmit={save}>
+        <label className="grow">Add a YouTube video
+          <input value={url} onChange={(event) => setUrl(event.target.value)}
+            required maxLength={500} placeholder="Paste a YouTube video link" />
+        </label>
+        <button className="btn primary self-end" disabled={saving}>{saving ? "Saving…" : "Add video"}</button>
+      </form>
+    </section>
+  );
+}
+
 function Appearance({ theme, changeTheme }) {
   return (
     <div className="card">
@@ -253,6 +285,7 @@ export default function Settings(props) {
   return (
     <section className="settings-page">
       <h1>Settings</h1>
+      <AddVideo />
       <Appearance {...props} />
       <Downloads />
       <YouTubeApi />

@@ -111,14 +111,15 @@ async def _request(client, endpoint, params, api_key, *, refresh=False, cache=Tr
         max_age = directives.get("max-age", "")
         ttl = min(int(max_age), _CACHE_SECONDS) if max_age.isdecimal() else _CACHE_SECONDS
         if ttl and not ({"no-store", "no-cache"} & directives.keys()):
-            entry = (monotonic(), payload, ttl)
-            _cache[key] = entry
+            stored_at = monotonic()
+            _cache[key] = (stored_at, payload, ttl)
             _cache.move_to_end(key)
             if len(_cache) > 128:
                 _cache.popitem(last=False)
 
             def expire():
-                if _cache.get(key) is entry:
+                current = _cache.get(key)
+                if current and current[0] == stored_at:
                     _cache.pop(key, None)
 
             asyncio.get_running_loop().call_later(ttl, expire)
@@ -213,7 +214,7 @@ async def _channel_feed(client: httpx.AsyncClient, channel_id: str, channel_name
             "url": f"https://www.youtube.com/watch?v={video_id}",
             "title": entry.findtext(f"{ATOM}title", default=""),
             "channel_name": name,
-            "thumbnail_url": image.get("url") if image is not None else thumb(video_id),
+            "thumbnail_url": image.get("url", "") if image is not None else "",
             "published_at": entry.findtext(f"{ATOM}published", default=""),
             "view_count": statistics.get("views") if statistics is not None else None,
         })

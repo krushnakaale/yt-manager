@@ -113,8 +113,10 @@ select { width: auto; max-width: 100%; }
 .clamp { margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* YouTube-inspired feed */
-.feed-modes { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 10px; }
-.feed-chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 14px; position: sticky; top: 62px; z-index: 20; background: var(--bg); }
+.feed-controls { display: flex; align-items: center; gap: 12px; overflow-x: auto; scrollbar-width: none; padding: 4px 4px 8px; margin: 0 -4px 6px; }
+.feed-controls::-webkit-scrollbar { display: none; }
+.feed-modes, .feed-chips { display: flex; flex: none; align-items: center; gap: 8px; }
+.feed-modes + .feed-chips { border-inline-start: 1px solid var(--line); padding-inline-start: 12px; }
 .feed-chip { border: 0; border-radius: 8px; background: var(--surface2); color: var(--text); padding: 7px 12px; font: 600 13px var(--sans); white-space: nowrap; cursor: pointer; }
 .feed-chip[aria-pressed="true"] { background: var(--text); color: var(--bg); }
 .collection-tabs { display: flex; gap: 1.35rem; margin: 1rem 0 .75rem; border-bottom: 1px solid var(--line); overflow-x: auto; }
@@ -178,14 +180,28 @@ select { width: auto; max-width: 100%; }
 .youtube-copy { min-width: 0; }
 .youtube-copy h3 { margin: 0 0 5px; font: 650 15px/1.35 var(--sans); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .youtube-copy > span { color: var(--muted); font-size: 13px; display: block; }
-.youtube-actions { display: flex; gap: 6px; margin-top: 8px; opacity: 0; transition: opacity .15s; }
-.youtube-card:hover .youtube-actions { opacity: 1; }
-.youtube-actions.always-visible { opacity: 1; }
-.youtube-actions button { border: 0; border-radius: 999px; padding: 5px 9px; background: var(--surface2); color: var(--text); cursor: pointer; font-size: 12px; }
-.youtube-actions button.video-icon-action { flex: 0 0 32px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line); background: var(--surface); color: var(--muted); transition: color .15s, border-color .15s, background .15s; }
-.youtube-actions button.video-icon-action:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); color: var(--accent); }
-.video-icon-action svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.youtube-actions button.video-icon-action.is-favorite { color: #ff6078; border-color: color-mix(in srgb, #ff6078 55%, var(--line)); }
+.youtube-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
+.youtube-actions button {
+  display: inline-flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 5px 7px;
+  background: var(--surface2);
+  color: var(--text);
+  font: 600 12px var(--sans);
+  cursor: pointer;
+}
+.youtube-actions button:hover:not(:disabled) { border-color: var(--accent); }
+.youtube-actions button:disabled { cursor: default; color: var(--muted); }
+.youtube-actions button.discovery-watch { color: var(--accent-ink); background: var(--accent); }
+.youtube-actions .discovery-favorite[aria-pressed="true"] { color: var(--danger); }
+.youtube-actions svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.discovery-favorite[aria-pressed="true"] svg { fill: currentColor; }
 .video-icon-action.is-favorite svg path { fill: currentColor; }
 
 /* lists */
@@ -469,11 +485,10 @@ select { width: auto; max-width: 100%; }
   .search-field input { font-size: 1rem; }
   .search-shortcut { display: none; }
   .mini-player-overlay { right: 10px; bottom: calc(70px + env(safe-area-inset-bottom)); width: min(340px, calc(100vw - 20px)); }
-  .feed-modes, .feed-chips, .history-tabs, .collection-tabs, .side {
+  .history-tabs, .collection-tabs, .side {
     scrollbar-width: none;
     -ms-overflow-style: none;
   }
-  .feed-modes::-webkit-scrollbar, .feed-chips::-webkit-scrollbar,
   .history-tabs::-webkit-scrollbar, .collection-tabs::-webkit-scrollbar,
   .side::-webkit-scrollbar { display: none; }
   main { grid-column: 1; grid-row: 2; padding: 1.2rem 12px 5.5rem; }
@@ -555,7 +570,6 @@ select { width: auto; max-width: 100%; }
   .watch-history-copy p { font-size: .75rem; }
   .watch-history-action { min-height: 34px; padding: .3rem .55rem; font-size: .78rem; }
   .continue-grid { grid-template-columns: minmax(0, 1fr); }
-  .youtube-actions { flex-wrap: wrap; }
   .row.wrap { align-items: stretch; }
   .api-setup-steps { overflow-wrap: anywhere; }
   .banner { align-items: flex-start; flex-direction: column; }
@@ -563,7 +577,6 @@ select { width: auto; max-width: 100%; }
 }
 
 
-.home-add { max-width: 42rem; margin-bottom: 1.5rem; }
 .home-playlists { list-style: none; padding: 0; max-width: 42rem; }
 .home-playlists li { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: .6rem 0; border-bottom: 1px solid var(--line); }
 .home-playlists li span { flex: none; }
@@ -576,5 +589,3 @@ select { width: auto; max-width: 100%; }
 .discovery .home-heading { align-items: center; flex-direction: row; }
 .discovery .home-heading h2 { margin: 0; }
 .feed-config { margin: .6rem 0; }
-.feed-playlist-link { display: inline-block; margin-top: .35rem; font-size: .82rem; }
-.discovery .youtube-actions button:disabled { opacity: .55; cursor: default; }

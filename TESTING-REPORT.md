@@ -36,4 +36,12 @@ Pop-Location
 
 Set `YTM_TEST_BROWSER=msedge` to use an installed Microsoft Edge instead of Playwright Chromium. The tests use their own SQLite database. GitHub Actions configuration is included for future repository runs.
 
-The local checks covered browser layout, application workflows, and Windows packaging. Live YouTube playback, live discovery with a configured key, and native Android device behaviour still require platform verification.
+The local checks covered browser layout, application workflows, and Windows packaging. Live Data API discovery with a configured key and native Android device behaviour still require platform verification.
+
+## YouTube discovery verification
+
+The local application backend was healthy and reported that no YouTube Data API key was configured. An opt-in Playwright run verified that Google rejected a deliberately invalid key, YouTube RSS returned 45 uploads in the starter feed and 15 from a followed channel, a feed item could be saved to the library and added to a playlist, and the official embed returned HTTP 200. The browser check loaded the remaining starter-feed cards by scrolling and observed media time advance after clicking the official player's Play control.
+
+The discovery test runs passed 16 backend tests and 14 Playwright tests. The tests for authenticated chart and search rendering, category parameters, pagination, and quota errors use upstream fixtures. Live popular charts and global YouTube search require configuring a valid key in Settings and running Test Connection.
+
+To repeat the live smoke test, set the existing Playwright Python and browser options as needed, set `YTM_LIVE_YOUTUBE=1`, and run `npm test -- --grep "live YouTube RSS"` from `frontend`. The smoke test uses its own database.

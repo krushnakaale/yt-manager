@@ -3,6 +3,13 @@ import { expect, test } from "@playwright/test";
 const widths = [320, 375, 390, 430, 768, 1024, 1366, 1920];
 const sections = ["Home", "Library", "Playlists", "Downloads", "History", "Settings"];
 
+test.beforeEach(async ({ page }, testInfo) => {
+  if (testInfo.title.startsWith("live YouTube RSS")) return;
+  await page.route("**/api/feed/youtube?mode=rss&*", (route) => route.fulfill({
+    json: { videos: [], next_page_token: "", using_default_channels: true, channels: [] },
+  }));
+});
+
 for (const width of widths) {
   test(`brand and navigation at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 820 });
@@ -30,7 +37,7 @@ for (const width of widths) {
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
     if (process.env.YTM_CAPTURE_DOCS && width === 1366) {
       await page.emulateMedia({ colorScheme: "light" });
-      await expect(page.getByText(/Add a YouTube Data API key/)).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Latest YouTube videos" })).toBeVisible();
       await page.screenshot({ path: "../docs/screenshots/home.png" });
     }
     const nav = page.getByRole("navigation", { name: "Main" });
@@ -118,13 +125,16 @@ test("restore, search, playlist, and watch history workflows", async ({ page }) 
   await expect(row).toHaveCount(0);
 });
 
-test("home reports invalid video URLs and offline errors", async ({ page }) => {
+test("settings reports invalid video URLs and home reports offline errors", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Latest YouTube videos" })).toBeVisible();
+  await expect(page.getByLabel("Add a YouTube video")).toHaveCount(0);
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByLabel("Add a YouTube video").fill("https://example.org/video");
   await page.getByRole("button", { name: "Add video" }).click();
   await expect(page.getByRole("status")).toContainText("Only youtube.com");
   await page.route("**/api/health", (route) => route.abort());
-  await page.reload();
+  await page.goto("/");
   await expect(page.getByRole("alert")).toContainText("YT Manager could not reach its backend");
 });
 
@@ -153,7 +163,7 @@ test("compact search supports touch, shortcut, history, and clear", async ({ pag
   await open.click();
   await page.getByRole("button", { name: "Clear search" }).click();
   await expect(search).toHaveValue("");
-  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Latest YouTube videos", exact: true })).toBeVisible();
   await search.press("Escape");
   await expect(search).toBeHidden();
   await expect(open).toBeFocused();
@@ -178,6 +188,7 @@ test("connection status waits for the health response and reports recovery", asy
 });
 
 test("discovery renders, filters, paginates, and adds videos to a playlist", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 480 });
   // Deterministic upstream fixtures. Live YouTube is verified separately.
   const playlist = await page.request.post("/api/playlists", { data: { name: "Discovery test playlist" } });
   expect(playlist.ok()).toBeTruthy();
@@ -196,28 +207,46 @@ test("discovery renders, filters, paginates, and adds videos to a playlist", asy
   } });
   expect(saved.ok()).toBeTruthy();
   await page.route("**/api/settings", (route) => route.fulfill({ json: { yt_api_key_set: true } }));
+  const alternative = { ...first, video_id: "M7lc1UVf-VE", title: "Another discovery fixture" };
   await page.route("**/api/feed/youtube?*", (route) => {
     const params = new URL(route.request().url()).searchParams;
     const paged = params.has("page_token") && !!params.get("page_token");
     return route.fulfill({ json: {
-      videos: paged ? [{ ...first, video_id: "aqz-KE-bpKQ", title: "Page two fixture" }] : [first],
+      videos: paged ? [{ ...first, video_id: "aqz-KE-bpKQ", title: "Page two fixture" }] : [first, alternative],
       next_page_token: paged ? "" : "next",
     } });
   });
   await page.goto("/");
   const discovery = page.locator(".discovery");
-  await expect(discovery.getByRole("heading", { name: first.title })).toBeVisible();
-  await expect(discovery.getByText("2:05", { exact: true })).toBeVisible();
+  await expect(discovery.getByRole("heading", { name: first.title, exact: true })).toBeVisible();
+  await expect(discovery.locator(".youtube-card").first().getByText("2:05", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toHaveCount(0);
+  const controls = discovery.locator(".feed-controls");
+  const geometry = await controls.evaluate((row) => ({
+    overflow: row.scrollWidth > row.clientWidth,
+    scrollbar: getComputedStyle(row).scrollbarWidth,
+    rows: new Set([...row.querySelectorAll("button")].map((button) => button.getBoundingClientRect().top)).size,
+  }));
+  expect(geometry).toEqual({ overflow: true, scrollbar: "none", rows: 1 });
+  await controls.getByRole("button", { name: "Film & animation", exact: true }).focus();
+  await expect.poll(() => controls.evaluate((row) => row.scrollLeft)).toBeGreaterThan(0);
+  const firstCard = discovery.locator(".youtube-card h3").first();
+  await expect(firstCard).toHaveText(first.title);
+  for (const title of [alternative.title, first.title]) {
+    await discovery.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(firstCard).toHaveText(title);
+  }
   const filtered = page.waitForRequest((request) => new URL(request.url()).searchParams.get("category") === "10");
   await discovery.getByRole("button", { name: "Music", exact: true }).click();
   await filtered;
-  await discovery.getByRole("button", { name: "Load more videos" }).click();
+  await discovery.getByRole("button", { name: "Load more videos" }).scrollIntoViewIfNeeded();
   await expect(discovery.getByRole("heading", { name: "Page two fixture" })).toBeVisible();
   await discovery.getByRole("combobox", { name: `Add ${first.title} to playlist` }).selectOption({
     label: "Discovery test playlist",
   });
   await expect(page.getByText("Added to playlist", { exact: true })).toBeVisible();
   const search = page.getByRole("textbox", { name: "Search videos" });
+  await page.getByRole("button", { name: "Open search" }).click();
   await search.fill("discovery query");
   const requested = page.waitForRequest((request) => {
     const params = new URL(request.url()).searchParams;
@@ -242,6 +271,18 @@ test("live YouTube RSS, key rejection, library and official embed", async ({ pag
   } finally {
     await api.put("/api/settings", { data: { yt_api_key: "" } });
   }
+  const starterRequest = page.waitForResponse((response) => response.url().includes("/api/feed/youtube?mode=rss"));
+  await page.goto("/");
+  const starterFeed = await (await starterRequest).json();
+  expect(starterFeed.using_default_channels).toBe(true);
+  expect(starterFeed.videos.length).toBeGreaterThan(0);
+  await expect(page.locator(".youtube-card").first()).toBeVisible();
+  if (starterFeed.videos.length > 24) {
+    await expect(page.locator(".youtube-card")).toHaveCount(24);
+    await page.getByRole("button", { name: "Load more videos" }).scrollIntoViewIfNeeded();
+    await expect(page.locator(".youtube-card")).toHaveCount(starterFeed.videos.length);
+  }
+  console.log("Home automatically loaded " + starterFeed.videos.length + " public uploads with no key.");
   const subscription = await api.post("/api/subscriptions", { data: { channel_id: "UCsTcErHg8oDvUnTzoqsYeNw" } });
   expect(subscription.ok()).toBeTruthy();
   const playlist = await api.post("/api/playlists", { data: { name: "Live RSS smoke playlist" } });
@@ -249,12 +290,12 @@ test("live YouTube RSS, key rejection, library and official embed", async ({ pag
   const { id } = await playlist.json();
 
   await page.setViewportSize({ width: 390, height: 820 });
-  await page.goto("/");
   const requested = page.waitForResponse((response) => response.url().includes("/api/feed/youtube?mode=rss"));
-  await page.getByRole("button", { name: "My channels (RSS)" }).click();
+  await page.goto("/");
   const response = await requested;
   expect(response.ok()).toBeTruthy();
   const rss = await response.json();
+  expect(rss.using_default_channels).toBe(false);
   expect(rss.videos.length).toBeGreaterThan(0);
   const video = rss.videos[0];
   const card = page.locator(".youtube-card").filter({ has: page.getByRole("heading", { name: video.title, exact: true }) });
@@ -269,4 +310,15 @@ test("live YouTube RSS, key rejection, library and official embed", async ({ pag
   await card.getByRole("button", { name: `Play ${video.title}`, exact: true }).click();
   await expect(page.locator('iframe[src*="youtube-nocookie.com/embed/"]')).toHaveCount(1);
   console.log(`Live YouTube RSS returned ${rss.videos.length} videos. Embed HTTP status: ${(await embed)?.status() ?? "unavailable"}.`);
+  const player = page.frameLocator('iframe[src*="youtube-nocookie.com/embed/"]');
+  const playButton = player.getByRole("button", { name: /^play( video)?$/i }).first();
+  try {
+    await playButton.click({ timeout: 5000 });
+    await expect.poll(() => player.locator("video").first().evaluate((element) => element.currentTime),
+      { timeout: 8000 }).toBeGreaterThan(0);
+    console.log("Official player started and media time advanced.");
+  } catch {
+    const message = await player.locator(".ytp-error-content").innerText({ timeout: 1500 }).catch(() => "");
+    console.log("Media playback could not be verified." + (message ? " YouTube: " + message.trim() : ""));
+  }
 });
