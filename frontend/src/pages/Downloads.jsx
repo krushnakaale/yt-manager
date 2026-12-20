@@ -12,6 +12,7 @@ export default function Downloads() {
   const [quality, setQuality] = useState("");
   const [authorized, setAuthorized] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [submitError, setSubmitError] = useState("");
   const [status, setStatus] = useState("all");
   const fileRef = useRef(null);
   const tasks = useLoad(
@@ -24,6 +25,7 @@ export default function Downloads() {
 
   const start = async (e) => {
     e.preventDefault();
+    setSubmitError("");
     setBusy(true);
     try {
       const task = await api.post("/api/downloads", {
@@ -36,7 +38,7 @@ export default function Downloads() {
       tasks.reload();
       toast(`Queued ${task.filename}`, "ok");
     } catch (error) {
-      toast(error.message, "danger");
+      setSubmitError(error.message);
     } finally {
       setBusy(false);
     }
@@ -68,7 +70,7 @@ export default function Downloads() {
       <form className="card download-center-form" onSubmit={start}>
         <label>Direct file URL
           <input type="url" required maxLength={2000} value={url}
-            onChange={(e) => setUrl(e.target.value)} placeholder="https://files.example.org/video.mp4" />
+            onChange={(e) => { setUrl(e.target.value); setSubmitError(""); }} placeholder="https://files.example.org/video.mp4" />
         </label>
         <label>Save as (optional)
           <input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
@@ -97,6 +99,7 @@ export default function Downloads() {
         </div>
         {formats.data && !formats.data.mp4 && <p className="muted">Install FFmpeg on the backend to enable conversion.</p>}
         <ErrorNote error={formats.error} onRetry={formats.reload} />
+        <ErrorNote error={submitError} />
         <label className="check">
           <input type="checkbox" required checked={authorized} onChange={(e) => setAuthorized(e.target.checked)} />
           I own this file or have permission to download it.

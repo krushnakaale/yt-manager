@@ -94,9 +94,15 @@ test("restore, search, playlist, and watch history workflows", async ({ page }) 
   await search.press("Enter");
   await expect(page.getByRole("heading", { name: /Results for/ })).toBeVisible();
   await page.route("https://www.youtube-nocookie.com/**", (route) => route.abort());
+  await page.route("https://www.youtube.com/iframe_api", (route) => route.abort());
   await page.getByRole("button", { name: title }).click();
   const player = page.locator('iframe[src*="youtube-nocookie.com"]');
   await expect(player).toHaveCount(1);
+  await expect(page.getByRole("alert")).toContainText("Could not load the YouTube player");
+  const originalPlayerId = await player.getAttribute("id");
+  await page.getByRole("button", { name: "Retry playback" }).click();
+  await expect(player).not.toHaveAttribute("id", originalPlayerId);
+  await expect(page.getByRole("alert")).toContainText("Could not load the YouTube player");
   await page.getByRole("button", { name: "Minimize player" }).click();
 
   await page.getByRole("link", { name: "Playlists", exact: true }).click();
@@ -251,6 +257,35 @@ test("discovery renders, filters, paginates, and adds videos to a playlist", asy
   await search.press("Enter");
   await requested;
   await expect(discovery.getByRole("heading", { name: "YouTube results" })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 820 });
+  await page.route("https://www.youtube-nocookie.com/**", (route) => route.abort());
+  await page.route("https://www.youtube.com/iframe_api", (route) => route.abort());
+  await discovery.getByRole("button", { name: `Play ${first.title}`, exact: true }).click();
+  const player = page.locator('iframe[src*="youtube-nocookie.com/embed/"]');
+  await expect(player).toHaveAttribute("src", new RegExp(first.video_id));
+  await expect(page.getByRole("button", { name: "Previous", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(player).toHaveAttribute("src", new RegExp(alternative.video_id));
+  await page.getByRole("button", { name: "Previous", exact: true }).click();
+  await expect(player).toHaveAttribute("src", new RegExp(first.video_id));
+  const id = await player.getAttribute("id");
+  await page.getByRole("button", { name: "Minimize player" }).click();
+  await expect(player).toHaveAttribute("id", id);
+  const mini = page.locator(".mini-player-overlay");
+  for (const width of [320, 390, 430, 768, 1366]) {
+    await page.setViewportSize({ width, height: 820 });
+    const bounds = await mini.boundingBox();
+    expect(bounds.width).toBeLessThanOrEqual(width <= 760 ? Math.max(220, width * 0.6) + 1 : 360);
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+    expect((await player.boundingBox()).height).toBeGreaterThanOrEqual(200);
+    await expect(player).toHaveAttribute("id", id);
+  }
+  await page.setViewportSize({ width: 390, height: 820 });
+  await page.getByRole("link", { name: "Library", exact: true }).first().click();
+  await expect(player).toHaveAttribute("id", id);
+  await page.getByRole("button", { name: "Restore player" }).click();
+  await expect(player).toHaveAttribute("id", id);
 });
 
 test("live YouTube RSS, key rejection, library and official embed", async ({ page }) => {
@@ -313,6 +348,15 @@ test("live YouTube RSS, key rejection, library and official embed", async ({ pag
     await expect.poll(() => player.locator("video").first().evaluate((element) => element.currentTime),
       { timeout: 8000 }).toBeGreaterThan(0);
     console.log("Official player started and media time advanced.");
+    const iframe = page.locator('iframe[src*="youtube-nocookie.com/embed/"]');
+    const playerId = await iframe.getAttribute("id");
+    const before = await player.locator("video").first().evaluate((element) => element.currentTime);
+    await page.getByRole("button", { name: "Minimize player" }).click();
+    await page.getByRole("link", { name: "Library", exact: true }).first().click();
+    await expect(iframe).toHaveAttribute("id", playerId);
+    await expect.poll(() => player.locator("video").first().evaluate((element) => element.currentTime),
+      { timeout: 8000 }).toBeGreaterThan(before);
+    console.log("Visible mobile mini-player continued playback during in-app navigation.");
   } catch {
     const message = await player.locator(".ytp-error-content").innerText({ timeout: 1500 }).catch(() => "");
     console.log("Media playback could not be verified." + (message ? " YouTube: " + message.trim() : ""));
@@ -323,7 +367,12 @@ test("live direct video URL can be queued and saved in the browser", async ({ pa
   test.skip(process.env.YTM_LIVE_DOWNLOADS !== "1" || !!process.env.YTM_TEST_URL,
     "Opt-in live download against the isolated backend");
   await page.goto("/#/downloads");
+  await page.getByLabel("Direct file URL").fill("https://youtu.be/o2mEUn_MvUU");
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Queue download" }).click();
+  await expect(page.getByRole("alert")).toContainText("A YouTube playback link is not a downloadable file");
   await page.getByLabel("Direct file URL").fill("https://mdn.github.io/shared-assets/videos/flower.webm");
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Queue download" }).click();
   const save = page.getByRole("link", { name: "Save file", exact: true });

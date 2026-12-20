@@ -9,7 +9,22 @@ YT Manager is a local-first workspace for organizing YouTube links, building pla
 
 ## Screenshots
 
-[Desktop Home](docs/screenshots/home.png) · [Mobile Settings](docs/screenshots/mobile-settings.png)
+Screenshots from the running application with live public YouTube videos and an isolated library.
+
+### Desktop - Home discovery (light theme)
+
+![YT Manager desktop Home with real YouTube uploads](docs/screenshots/home.png)
+
+### Desktop - Library (dark theme)
+
+![YT Manager saved video library in dark theme](docs/screenshots/library-dark.png)
+
+### Mobile - Discovery and mini-player
+
+<p>
+  <img src="docs/screenshots/mobile-home.png" alt="YT Manager mobile Home" width="260" />
+  <img src="docs/screenshots/mobile-player.png" alt="YT Manager mobile library with visible video mini-player" width="260" />
+</p>
 
 ## Start on Windows
 
@@ -32,9 +47,9 @@ The Windows source launcher also enables the backend development index at [http:
 
 ## Features
 
-- **Home** shows recently added videos, saved playback progress, and recently updated playlists. Global search searches your local library. Optional discovery requires a YouTube Data API key.
+- **Home** shows recent public YouTube channel uploads through RSS, plus popular videos, categories, and YouTube search when a Data API key is configured. A responsive video grid supports infinite scrolling, favourites, library saving, and playback. Global search also searches your local library.
 - **Library** saves canonical YouTube links, metadata, tags, categories, notes, and favourites. YouTube supplies duration when available through the Data API.
-- **Playlists and History** support ordered playback, saved progress, and individual or complete history removal.
+- **Playlists and History** support ordered playback, saved progress, and individual or complete history removal. The official YouTube player supports previous and next queue navigation, fullscreen, and a responsive visible mini-player while browsing the workspace.
 - **Downloads** supports direct URLs and owned-file imports. The queue records bytes transferred, verifies completed files with SHA-256, and resumes a partial transfer when the file server supplies a matching strong ETag and range. YouTube watch and playlist URLs are available through the embedded player.
 - **Settings** includes Light, Dark, and System themes, autoplay, privacy, storage, and JSON backup. A restore merges valid library, playlist, and history records into a single transaction. Settings, secrets, and downloaded files live outside that JSON backup.
 
@@ -74,6 +89,13 @@ FastAPI binds to loopback. For remote Android access, use an authenticated HTTPS
 
 ## Developer
 
-Krushna Kale · [GitHub](https://github.com/krushnakaale) · [LinkedIn](https://www.linkedin.com/in/krushnakaale) · [Instagram](https://www.instagram.com/krushnakaale) · [Portfolio](https://krushnakaale.vercel.app)
+**Krushna Kale**
+
+Developer of YT Manager, a local-first media workspace focused on video discovery, personal organization, and responsive playback across desktop and mobile.
+
+[![GitHub](https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/krushnakaale)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/krushnakaale)
+[![Instagram](https://img.shields.io/badge/Instagram-E4405F?style=for-the-badge&logo=instagram&logoColor=white)](https://www.instagram.com/krushnakaale)
+[![Portfolio](https://img.shields.io/badge/Portfolio-33459D?style=for-the-badge&logo=vercel&logoColor=white)](https://krushnakaale.vercel.app)
 
 [MIT License](LICENSE)

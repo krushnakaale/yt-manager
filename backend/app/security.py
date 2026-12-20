@@ -99,7 +99,9 @@ def resolve_public_url(url: str) -> str:
         addrs = [ipaddress.ip_address(i[4][0]) for i in infos]
     if not addrs or not all(_ip_is_public(a) for a in addrs):
         raise ValueError("Address is private, local or reserved and is blocked")
-    return str(addrs[0])
+    # Prefer IPv4 on dual-stack hosts because some desktop networks advertise
+    # IPv6 DNS records without a working IPv6 route. IPv6-only hosts still work.
+    return str(next((address for address in addrs if address.version == 4), addrs[0]))
 
 
 # ---------------------------------------------------------------- files & paths

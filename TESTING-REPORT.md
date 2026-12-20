@@ -45,3 +45,24 @@ The local application backend was healthy and reported that no YouTube Data API 
 The discovery test runs passed 16 backend tests and 14 Playwright tests. The tests for authenticated chart and search rendering, category parameters, pagination, and quota errors use upstream fixtures. Live popular charts and global YouTube search require configuring a valid key in Settings and running Test Connection.
 
 To repeat the live smoke test, set the existing Playwright Python and browser options as needed, set `YTM_LIVE_YOUTUBE=1`, and run `npm test -- --grep "live YouTube RSS"` from `frontend`. The smoke test uses its own database.
+
+## December 18 diagnostic recheck
+
+- Started the application with the primary BAT launcher. Development root, Swagger, OpenAPI, health, download formats and frontend-proxied health all returned HTTP 200.
+- Backend integration tests: 29 passed, including real local HTTP transfer, progress, cancellation, retry, range recovery, conversion, and file checksums.
+- Browser tests: 13 passed. The two opt-in external network checks failed on this run. Google API returned 502 during the invalid-key check, and the public MDN sample download reported ConnectTimeout. These live checks had passed in the earlier December 12 run.
+- Windows packaged executable smoke test passed startup, title, authenticated playlist workflow, persistence, shutdown, disabled production documentation, unauthorized API rejection and popup blocking. The existing installer was built December 12.
+- The Android SDK platforms were unavailable. APK and device checks remain pending.
+- Download connection and read timeouts now provide actionable retry instructions. The direct media URL policy and existing data are preserved.
+
+## URL download connectivity follow-up
+
+The host returned IPv6 addresses before IPv4, and the downloader previously selected only the first address. A direct TCP probe timed out on the first IPv6 address while two IPv4 addresses connected. Public address validation now prefers IPv4 for dual-stack hosts and still accepts IPv6-only hosts. A mixed DNS response containing a private address remains blocked.
+
+All 32 backend tests passed, including three address-selection regressions and the existing real HTTP transfer, cancellation, retry, conversion and checksum tests. The live MDN browser download still failed with a connection timeout. Independent HTTPS probes to MDN, Mozilla, GitHub raw and W3Schools timed out during TLS handshake, and Windows curl also timed out. External connectivity remains unverified. The application was restarted after the resolver change.
+
+## December 20 playback update
+
+The primary BAT launcher started the source application successfully. The official YouTube embed returned HTTP 200. Added queue Previous and Next controls, moved the fullscreen action outside the embedded video, and improved visible mini-player dimensions on mobile. The player instance remains mounted while navigating inside YT Manager.
+
+All 15 browser tests passed, including actual YouTube RSS (45 starter uploads, 15 followed-channel uploads), playback time advancement, and an actual authorized public MDN video download. A follow-up live test at 390px verified that playback time advanced after minimizing the in-app player and navigating to Library. The production frontend build succeeded. Native Android device and OS-level background playback were not verified; YouTube developer policies prohibit dedicated hidden background players.

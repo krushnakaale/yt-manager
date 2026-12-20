@@ -55,25 +55,37 @@ export function PlayerProvider({ children }) {
   const playerRef = useRef(null);
 
   const openPlayer = useCallback((video, onClose, queue = []) => {
-    const next = { video, onClose, queue: queue.length ? queue : [video], minimized: false, autoplay: false };
+    const next = { video, onClose, queue: queue.length ? queue : [video], minimized: false, autoplay: false, attempt: 0 };
     playerRef.current = next;
     setPlayer(next);
   }, []);
-  const playNext = useCallback(() => {
+  const changeVideo = useCallback((offset) => {
     const current = playerRef.current;
     if (!current) return;
     const currentIndex = current.queue.findIndex((item) => item.video_id === current.video.video_id);
-    const nextVideo = current.queue[currentIndex + 1];
+    const nextVideo = current.queue[currentIndex + offset];
     if (!nextVideo) return;
     const next = { ...current, video: nextVideo, autoplay: true };
     playerRef.current = next;
     setPlayer(next);
   }, []);
+  const playNext = useCallback(() => changeVideo(1), [changeVideo]);
+  const playPrevious = useCallback(() => changeVideo(-1), [changeVideo]);
+  const queueIndex = player?.queue.findIndex((item) => item.video_id === player.video.video_id) ?? -1;
   const closePlayer = useCallback(() => {
     const current = playerRef.current;
     playerRef.current = null;
     setPlayer(null);
     current?.onClose?.();
+  }, []);
+  const retryPlayer = useCallback(() => {
+    setPlayer((current) => {
+      if (!current) return current;
+      if (!window.YT?.Player) document.querySelector('script[data-ytm-youtube-api]')?.remove();
+      const next = { ...current, attempt: current.attempt + 1 };
+      playerRef.current = next;
+      return next;
+    });
   }, []);
   const toggleMinimized = useCallback(() => {
     setPlayer((current) => {
@@ -88,13 +100,18 @@ export function PlayerProvider({ children }) {
     <PlayerCtx.Provider value={{ openPlayer }}>
       {children}
       {player && <PlayerWindow
-        key={player.video.video_id}
+        key={`${player.video.video_id}-${player.attempt}`}
         video={player.video}
         minimized={player.minimized}
         autoplay={player.autoplay}
         onClose={closePlayer}
         onToggleMinimized={toggleMinimized}
         onEnded={playNext}
+        onPrevious={playPrevious}
+        onNext={playNext}
+        hasPrevious={queueIndex > 0}
+        hasNext={queueIndex >= 0 && queueIndex < player.queue.length - 1}
+        onRetry={retryPlayer}
       />}
     </PlayerCtx.Provider>
   );
@@ -141,8 +158,9 @@ export function UIProvider({ children }) {
   );
 }
 
-function PlayerWindow({ video, minimized, autoplay, onClose, onToggleMinimized, onEnded }) {
-  const { toast } = useUI();
+function PlayerWindow({ video, minimized, autoplay, onClose, onToggleMinimized, onEnded, onRetry, onPrevious, onNext, hasPrevious, hasNext }) {
+  const { toast, openExternal } = useUI();
+  const [playbackError, setPlaybackError] = useState("");
   const playerRef = useRef(null);
   const playerIdRef = useRef(`ytm-player-${video?.video_id || "unknown"}-${Math.random().toString(36).slice(2)}`);
   const [fullscreen, setFullscreen] = useState(false);
@@ -150,29 +168,27 @@ function PlayerWindow({ video, minimized, autoplay, onClose, onToggleMinimized, 
   const historyErrorShown = useRef(false);
   const endedRef = useRef(false);
   const progressSeconds = Number(video?.progress_seconds || 0);
-  const [miniSize, setMiniSize] = useState(() => ({
-    width: Math.min(360, Math.max(220, window.innerWidth - 24)),
-    height: Math.min(260, Math.max(180, window.innerHeight - 100)),
-  }));
+  const [miniSize, setMiniSize] = useState(null);
   const resizeStart = useRef(null);
 
   const startResize = (event) => {
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
+    const bounds = event.currentTarget.closest(".mini-player-overlay").getBoundingClientRect();
     resizeStart.current = {
       x: event.clientX,
       y: event.clientY,
-      width: miniSize.width,
-      height: miniSize.height,
+      width: bounds.width,
+      height: bounds.height,
     };
   };
   const resizePlayer = (event) => {
     if (!resizeStart.current) return;
     const maxWidth = Math.max(220, Math.min(640, window.innerWidth - 24));
-    const maxHeight = Math.max(180, Math.min(560, window.innerHeight - 100));
+    const maxHeight = Math.max(280, Math.min(560, window.innerHeight - 100));
     setMiniSize({
       width: Math.min(maxWidth, Math.max(220, resizeStart.current.width - event.clientX + resizeStart.current.x)),
-      height: Math.min(maxHeight, Math.max(180, resizeStart.current.height - event.clientY + resizeStart.current.y)),
+      height: Math.min(maxHeight, Math.max(280, resizeStart.current.height - event.clientY + resizeStart.current.y)),
     });
   };
   const stopResize = () => { resizeStart.current = null; };
@@ -180,10 +196,11 @@ function PlayerWindow({ video, minimized, autoplay, onClose, onToggleMinimized, 
     const step = event.shiftKey ? 40 : 16;
     if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
     event.preventDefault();
-    setMiniSize((size) => ({
+    const size = event.currentTarget.closest(".mini-player-overlay").getBoundingClientRect();
+    setMiniSize({
       width: Math.min(Math.max(220, window.innerWidth - 24), Math.max(220, size.width + (event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0))),
-      height: Math.min(Math.max(180, window.innerHeight - 100), Math.max(180, size.height + (event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0))),
-    }));
+      height: Math.min(Math.max(280, window.innerHeight - 100), Math.max(280, size.height + (event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0))),
+    });
   };
 
   useEffect(() => {
@@ -202,6 +219,12 @@ function PlayerWindow({ video, minimized, autoplay, onClose, onToggleMinimized, 
     let poll = null;
     let destroyed = false;
     const identity = watchIdentity(video);
+    const readinessTimeout = setTimeout(() => {
+      if (!destroyed) setPlaybackError("YouTube player is taking too long to load. Check your connection or retry.");
+    }, 15000);
+    const scriptError = () => {
+      if (!destroyed) setPlaybackError("Could not load the YouTube player. Check your connection or retry.");
+    };
 
     const saveProgress = () => {
       if (!identity || !player || destroyed) return;
@@ -228,10 +251,25 @@ function PlayerWindow({ video, minimized, autoplay, onClose, onToggleMinimized, 
       player = new window.YT.Player(playerId, {
         events: {
           onReady: (event) => {
+            clearTimeout(readinessTimeout);
+            setPlaybackError("");
             if (progressSeconds > 5) event.target.seekTo(progressSeconds, true);
+          },
+          onError: (event) => {
+            clearTimeout(readinessTimeout);
+            const messages = {
+              2: "This video link is invalid.",
+              5: "YouTube could not play this video in your browser.",
+              100: "This video is unavailable or private.",
+              101: "The video owner has disabled embedded playback.",
+              150: "The video owner has disabled embedded playback.",
+              153: "YouTube could not identify this embedded player.",
+            };
+            setPlaybackError(messages[event.data] || "YouTube could not play this video. Please retry.");
           },
           onStateChange: (event) => {
             if (event.data === window.YT.PlayerState.PLAYING) {
+              setPlaybackError("");
               clearInterval(poll);
               poll = setInterval(saveProgress, 5000);
             } else if (event.data === window.YT.PlayerState.PAUSED
@@ -249,28 +287,32 @@ function PlayerWindow({ video, minimized, autoplay, onClose, onToggleMinimized, 
       });
     };
 
-    if (!document.querySelector('script[data-ytm-youtube-api]')) {
-      const script = document.createElement("script");
+    let script = document.querySelector('script[data-ytm-youtube-api]');
+    if (!script) {
+      script = document.createElement("script");
       script.src = "https://www.youtube.com/iframe_api";
       script.async = true;
       script.dataset.ytmYoutubeApi = "1";
       document.head.appendChild(script);
     }
+    script.addEventListener("error", scriptError);
+    const previous = window.onYouTubeIframeAPIReady;
+    const onApiReady = () => {
+      previous?.();
+      initPlayer();
+    };
     if (window.YT?.Player) initPlayer();
-    else {
-      const previous = window.onYouTubeIframeAPIReady;
-      window.onYouTubeIframeAPIReady = () => {
-        previous?.();
-        initPlayer();
-      };
-    }
+    else window.onYouTubeIframeAPIReady = onApiReady;
 
     const saveOnClose = () => saveProgress();
     window.addEventListener("beforeunload", saveOnClose);
     return () => {
       saveProgress();
       destroyed = true;
+      clearTimeout(readinessTimeout);
       clearInterval(poll);
+      script.removeEventListener("error", scriptError);
+      if (window.onYouTubeIframeAPIReady === onApiReady) window.onYouTubeIframeAPIReady = previous;
       window.removeEventListener("beforeunload", saveOnClose);
       try { player?.destroy?.(); } catch { /* Ignore player cleanup failures. */ }
     };
@@ -303,7 +345,7 @@ function PlayerWindow({ video, minimized, autoplay, onClose, onToggleMinimized, 
       onClose={onClose}
       wide={!minimized}
       minimized={minimized}
-      overlayStyle={{ width: `${miniSize.width}px`, height: `${miniSize.height}px` }}
+      overlayStyle={miniSize ? { width: `${miniSize.width}px`, height: `${miniSize.height}px` } : undefined}
       className="player-modal"
       headerActions={<button
         className="btn ghost player-minimize"
@@ -321,10 +363,21 @@ function PlayerWindow({ video, minimized, autoplay, onClose, onToggleMinimized, 
           referrerPolicy="strict-origin-when-cross-origin"
           allowFullScreen
         />
-        <button className="btn player-fullscreen" onClick={toggleFullscreen} aria-label={fullscreen ? "Exit full screen" : "Enter full screen"}>
-          {fullscreen ? "Exit full screen" : "Full screen"}
-        </button>
       </div>
+      <div className="player-queue-controls" aria-label="Playback queue">
+        <button className="btn" onClick={onPrevious} disabled={!hasPrevious}>Previous</button>
+        <button className="btn" onClick={onNext} disabled={!hasNext}>Next</button>
+        {!minimized && <button className="btn" onClick={toggleFullscreen} aria-label={fullscreen ? "Exit full screen" : "Enter full screen"}>
+          {fullscreen ? "Exit full screen" : "Full screen"}
+        </button>}
+      </div>
+      {playbackError && <div className="banner danger" role="alert">
+        <span>{playbackError}</span>
+        <div className="player-error-actions">
+          <button className="btn" onClick={onRetry}>Retry playback</button>
+          <button className="btn" onClick={() => openExternal(`https://www.youtube.com/watch?v=${video.video_id}`)}>Open on YouTube</button>
+        </div>
+      </div>}
       {minimized && <button
         className="mini-player-resize"
         onPointerDown={startResize}
@@ -337,7 +390,7 @@ function PlayerWindow({ video, minimized, autoplay, onClose, onToggleMinimized, 
       >
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 13 13 5M9 13l4-4M13 13v-1" /></svg>
       </button>}
-      {!minimized && <p className="muted">{video.channel_name}. Playback stays in this app using YouTube's official player. Use its Picture-in-Picture control when available; YouTube background playback depends on YouTube and device support.</p>}
+      {!minimized && <p className="muted">{video.channel_name}. Playback stays in this app using YouTube's official player. Use the mini-player to watch while browsing YT Manager, or the native Picture-in-Picture control where available.</p>}
     </Modal>
   );
 }

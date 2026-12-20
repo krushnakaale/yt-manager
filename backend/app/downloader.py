@@ -140,6 +140,12 @@ async def _run(task_id: int):
         _fail(db, task_id, "Download timed out")
     except (DownloadError, ValueError) as e:
         _fail(db, task_id, str(e))
+    except httpx.ConnectTimeout:
+        _fail(db, task_id, "Could not connect to the file server in time. Check your connection and select Retry.")
+    except httpx.ReadTimeout:
+        _fail(db, task_id, "The file server stopped responding. Select Retry to continue the download.")
+    except httpx.ConnectError:
+        _fail(db, task_id, "Could not connect securely to the file server. Check the URL and connection, then select Retry.")
     except httpx.HTTPError as e:
         _fail(db, task_id, f"Network error: {type(e).__name__}")
     except OSError as e:

@@ -444,3 +444,23 @@ def test_download_worker_with_real_http(tmp_path, client, monkeypatch):
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+@pytest.mark.parametrize("addresses, expected", [
+    (["2606:50c0:8002::153", "185.199.108.153"], "185.199.108.153"),
+    (["2606:50c0:8002::153"], "2606:50c0:8002::153"),
+    (["185.199.108.153", "::1"], None),
+])
+def test_download_address_selection(test_app, monkeypatch, addresses, expected):
+    import socket
+    from app.security import resolve_public_url
+
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: [
+        (socket.AF_INET6 if ":" in address else socket.AF_INET,
+         socket.SOCK_STREAM, 0, "", (address, 443)) for address in addresses
+    ])
+    if expected is None:
+        with pytest.raises(ValueError, match="private, local or reserved"):
+            resolve_public_url("https://media.example.com/file.mp4")
+    else:
+        assert resolve_public_url("https://media.example.com/file.mp4") == expected
